@@ -53,10 +53,14 @@ public class Model {
         public int actorColor() { return custom != null ? 0xFF2FBF71 : speaker.color; }
     }
 
-    public static final String[] SCENES = {"গ্রাম", "ঘর", "পুকুরপাড়", "বাজার", "হাসপাতাল", "শহর", "ইতিহাস"};
-    public static final String[] SCENE_ICONS = {"🌳", "🏠", "🦆", "🛒", "🏥", "🏙", "🕌"};
+    public static final String[] SCENES = {"গ্রাম", "ঘর", "পুকুরপাড়", "বাজার", "হাসপাতাল", "শহর", "ইতিহাস",
+            "নদী", "বৃষ্টি", "রাত", "সন্ধ্যা", "বন", "পাহাড়", "সমুদ্র", "মাঠ", "রাস্তা", "স্কুল", "মসজিদ", "হাট"};
+    public static final String[] SCENE_ICONS = {"🌳", "🏠", "🦆", "🛒", "🏥", "🏙", "🕌",
+            "🏞", "🌧", "🌙", "🌇", "🌲", "⛰", "🌊", "🌾", "🛣", "🏫", "🕌", "🧺"};
     public static final int SC_VILLAGE=0, SC_HOME=1, SC_POND=2, SC_MARKET=3,
-            SC_HOSPITAL=4, SC_CITY=5, SC_HISTORY=6;
+            SC_HOSPITAL=4, SC_CITY=5, SC_HISTORY=6, SC_RIVER=7, SC_RAIN=8, SC_NIGHT=9,
+            SC_EVENING=10, SC_FOREST=11, SC_MOUNTAIN=12, SC_SEA=13, SC_FIELD=14,
+            SC_ROAD=15, SC_SCHOOL=16, SC_MOSQUE=17, SC_HAAT=18;
 
     /** v0.4 video formats: index 0 = 9:16 Reels, 1 = 16:9 YouTube. */
     public static final String[] FORMATS = {"9:16 Reels", "16:9 YouTube"};
@@ -267,20 +271,44 @@ public class Model {
      *  market, pond, home, village. Manual picker in the app can override. */
     static int detectScene(Line line) {
         String t = line.text;
+        // v1.4 environment / আবহাওয়া first — weather & time of day win
+        if (hasAny(t,"বৃষ্টি","বর্ষা","ঝুম বৃষ্টি","মেঘ ডাক","বজ্রপাত","ভিজে গেল","ছাতা"))
+            return SC_RAIN;
+        if (hasAny(t,"রাত হলো","রাতের","গভীর রাত","মাঝরাত","চাঁদ উঠ","তারায়","অন্ধকার রাত","রাতে"))
+            return SC_NIGHT;
+        if (hasAny(t,"সন্ধ্যা","সূর্য ডুব","গোধূলি","মাগরিব","সূর্যাস্ত"))
+            return SC_EVENING;
         if (hasAny(t,"হাসপাতাল","নার্স","রোগী","চিকিৎসা","অপারেশন","ওয়ার্ড","স্যালাইন",
                 "অসুখ","জ্বর","ওষুধ খা","ডাক্তারের কাছে","ক্লিনিক")) return SC_HOSPITAL;
         if (line.speaker == CharType.DAKTAR && hasAny(t,"রোগ","ওষুধ","ব্যথা","সুস্থ","চিকিৎসা"))
             return SC_HOSPITAL;
-        if (hasAny(t,"ইতিহাস","মসজিদ","আজান","নামাজ","প্রাচীন","মুঘল","নবাব","দুর্গ",
-                "খলিফা","সাহাবি","রাজপ্রাসাদ","রাজা","রানি","সুলতান")) return SC_HISTORY;
-        if (hasAny(t,"শহর","ঢাকা","ট্রাফিক","বাসে","বাস স্ট্যান্ড","গাড়ি","রিকশা",
-                "অফিস","বিল্ডিং","রাস্তায় জ্যাম","জ্যামে")) return SC_CITY;
-        if (hasAny(t,"বাজার","দোকান","হাটে","কিনতে","বিক্রি","মুদি")) return SC_MARKET;
-        if (hasAny(t,"পুকুর","মাছ ধর","নদী","নৌকা","সাঁতার","হাঁস","জাল ফেল")) return SC_POND;
+        if (hasAny(t,"মসজিদে","মসজিদের","জুমার নামাজ","ঈদের নামাজ","ওজু করে","মুসল্লি"))
+            return SC_MOSQUE;
+        if (hasAny(t,"ইতিহাস","প্রাচীন","মুঘল","নবাব","দুর্গ","খলিফা","সাহাবি",
+                "রাজপ্রাসাদ","রাজা","রানি","সুলতান","আজান","নামাজ")) return SC_HISTORY;
+        if (hasAny(t,"সমুদ্র","সৈকত","সমুদ্রের ঢেউ","জাহাজ","বাতিঘর","কক্সবাজার"))
+            return SC_SEA;
+        if (hasAny(t,"নদী","নদীর পাড়","নৌকা","মাঝি","ঘাটে","স্রোত","পারাপার","জেলে"))
+            return SC_RIVER;
+        if (hasAny(t,"পাহাড়","পর্বত","ঝরনা","চূড়া","বরফের পাহাড়"))
+            return SC_MOUNTAIN;
+        if (hasAny(t,"বনে","জঙ্গল","বনের ভিতর","গভীর বন","হরিণ","বাঘের"))
+            return SC_FOREST;
+        if (hasAny(t,"স্কুলে","স্কুলের","ক্লাসে","পরীক্ষা","ছাত্র","শিক্ষক বললেন","বই খাতা"))
+            return SC_SCHOOL;
+        if (hasAny(t,"হাটে","সাপ্তাহিক হাট","হাট বাজার","গরুর হাট"))
+            return SC_HAAT;
+        if (hasAny(t,"শহর","ঢাকা","ট্রাফিক","বাস স্ট্যান্ড","অফিস","বিল্ডিং","রাস্তায় জ্যাম","জ্যামে"))
+            return SC_CITY;
+        if (hasAny(t,"রাস্তায়","রাস্তা দিয়ে","পথে হাঁট","মোড়ে","ব্রিজ","সড়ক","রিকশায়","রিকশা"))
+            return SC_ROAD;
+        if (hasAny(t,"বাজার","দোকান","কিনতে","বিক্রি","মুদি")) return SC_MARKET;
+        if (hasAny(t,"ধানক্ষেত","ক্ষেতে","মাঠে","ফসল","ধান কাট","সবুজ মাঠ","কৃষক"))
+            return SC_FIELD;
+        if (hasAny(t,"পুকুর","মাছ ধর","সাঁতার","হাঁস","জাল ফেল")) return SC_POND;
         if (hasAny(t,"ঘরে","বাড়িতে","রান্নাঘর","বিছানা","ঘুম থেকে","ভাত খা","রান্না"))
             return SC_HOME;
-        if (hasAny(t,"গ্রাম","ক্ষেত","ধান","মাঠে","স্কুলে","গাছতলা","কৃষক","ফসল"))
-            return SC_VILLAGE;
+        if (hasAny(t,"গ্রাম","গাছতলা","গ্রামের")) return SC_VILLAGE;
         return -1;
     }
     static String ambienceFor(int scene) {
@@ -291,6 +319,14 @@ public class Model {
             case SC_CITY: return "traffic";
             case SC_HOME: return "";
             case SC_HISTORY: return "birds";
+            case SC_RIVER: case SC_SEA: return "water";
+            case SC_RAIN: return "rain";
+            case SC_NIGHT: return "";
+            case SC_EVENING: case SC_FOREST: case SC_MOUNTAIN:
+            case SC_FIELD: case SC_MOSQUE: return "birds";
+            case SC_HAAT: return "market";
+            case SC_ROAD: return "traffic";
+            case SC_SCHOOL: return "birds";
             default: return "birds";
         }
     }

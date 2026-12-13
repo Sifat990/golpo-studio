@@ -28,7 +28,7 @@ public class MainActivity extends Activity {
     private int format = 0; // 0 = 9:16, 1 = 16:9
     private int fontIdx = 0;
     private Typeface fontRegular, fontBold;
-    private Button[] sceneBtns = new Button[8]; // Auto + 7 scenes
+    private Button[] sceneBtns; // Auto + all scenes (v1.4: 19)
     private String sfxMode = "auto";
     private Button[] sfxBtns;
     private ClipUtil.Clip clip;
@@ -131,7 +131,7 @@ public class MainActivity extends Activity {
         header.addView(logo, logoLp);
         LinearLayout headTxt = new LinearLayout(this);
         headTxt.setOrientation(LinearLayout.VERTICAL);
-        headTxt.addView(tv("গল্প Studio", 30, 0xFFFFFFFF, true));
+        headTxt.addView(tv("Golpo Studio", 30, 0xFFFFFFFF, true));
         headTxt.addView(tv("Script লেখো • Voice দাও • Cartoon video বানাও", 13, 0xFFCDEBD6, false));
         headTxt.addView(tv("সব ফোনেই — server লাগবে না  •  v" + currentVersion(), 12, GOLD, true));
         header.addView(headTxt, new LinearLayout.LayoutParams(0,
@@ -166,6 +166,13 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         cbLp.setMargins(0, 0, 0, dp(12));
         scriptCard.addView(creatorBtn, cbLp);
+        Button clothingBtn = pillBtn("👕  পোশাক বদলাও — যৌথ ফ্যামিলি + পেশা (৩৩ জন)", false);
+        clothingBtn.setOnClickListener(v -> showClothingPicker());
+        LinearLayout.LayoutParams clLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        clLp.setMargins(0, 0, 0, dp(12));
+        scriptCard.addView(clothingBtn, clLp);
+        scriptCard.addView(sectionSub("নিচের chip-এ tap করলেই সেই চরিত্র script-এ বসবে — দাদা, দাদি, বাবা, চাচা, পুলিশ, শিক্ষক… সবার আলাদা পোশাক।"));
         scriptBox = new EditText(this);
         scriptBox.setText(sampleScript());
         scriptBox.setTextColor(TXT);
@@ -183,19 +190,21 @@ public class MainActivity extends Activity {
         scriptCard.addView(scriptBox);
         root.addView(scriptCard);
 
-        // ===== scene picker card =====
+        // ===== scene picker card (v1.4: 19 environments) =====
         LinearLayout sceneCard = card();
-        sceneCard.addView(sectionHead("🏞", "Scene — Auto", ""));
-        sceneCard.addView(sectionSub("গল্প থেকে নিজে নিজে scene বদলাবে (হাসপাতাল/শহর/ইতিহাস/গ্রাম…)। চাইলে manual বাছো।"));
-        for (int r = 0; r < 2; r++) {
+        sceneCard.addView(sectionHead("🏞", "পরিবেশ / Environment — Auto", ""));
+        sceneCard.addView(sectionSub("গল্প থেকে নিজে নিজে পরিবেশ বদলাবে — নদী বয়ে যাওয়া, বৃষ্টি, রাত, সন্ধ্যা, বন, পাহাড়, সমুদ্র, মাঠ, রাস্তা, স্কুল, মসজিদ, হাট… চাইলে manual বাছো।"));
+        sceneBtns = new Button[Model.SCENES.length + 1];
+        for (int r = 0; r * 4 < sceneBtns.length; r++) {
             LinearLayout rowL = row();
-            for (int i = r * 4; i < r * 4 + 4; i++) {
+            for (int i = r * 4; i < Math.min(sceneBtns.length, r * 4 + 4); i++) {
                 final int idx = i - 1; // button 0 = Auto (-1)
                 sceneBtns[i] = pickerBtn(i == 0 ? "🤖\nAuto"
                         : Model.SCENE_ICONS[idx] + "\n" + Model.SCENES[idx]);
+                sceneBtns[i].setTextSize(14);
                 sceneBtns[i].setOnClickListener(v -> { scene = idx; refreshPickers(); updatePreview(0);
-                    setStatus(idx < 0 ? "🤖 Auto scene — গল্প অনুযায়ী scene নিজে বদলাবে।"
-                            : "🏞 Manual scene: " + Model.SCENES[idx]); });
+                    setStatus(idx < 0 ? "🤖 Auto পরিবেশ — গল্প অনুযায়ী নিজে বদলাবে।"
+                            : "🏞 Manual পরিবেশ: " + Model.SCENES[idx]); });
                 rowL.addView(sceneBtns[i], weight());
             }
             sceneCard.addView(rowL);
@@ -420,9 +429,49 @@ public class MainActivity extends Activity {
         Model.customCharacters.clear();
         CharacterStore store = new CharacterStore(this);
         java.util.LinkedHashMap<String, CharacterConfig> map = new java.util.LinkedHashMap<>();
-        for (CharacterConfig c : CharacterStore.loadPresets(this)) map.put(c.id(), c);
         for (CharacterConfig c : store.loadCustom()) map.put(c.id(), c);
+        // v1.4 যৌথ ফ্যামিলি + পেশা 33 জন, saved পোশাক সহ
+        SharedPreferences cloth = getSharedPreferences("golpo_clothing", MODE_PRIVATE);
+        for (CharacterConfig c : FamilyPack.all()) {
+            FamilyPack.applyClothing(c, cloth.getInt(c.id(), 0));
+            if (!map.containsKey(c.id())) map.put(c.id(), c);
+        }
+        for (CharacterConfig c : CharacterStore.loadPresets(this))
+            if (!map.containsKey(c.id())) map.put(c.id(), c);
         Model.customCharacters.addAll(map.values());
+    }
+
+    /** v1.4 পোশাক change picker: character বাছো → ৪টা পোশাক থেকে বাছো।
+     *  Choice saved on phone; মুখ/পরিচয় একই থাকে, শুধু পোশাক বদলায়। */
+    private void showClothingPicker() {
+        java.util.List<CharacterConfig> fam = new java.util.ArrayList<>();
+        for (CharacterConfig c : Model.customCharacters)
+            if (FamilyPack.isFamily(c)) fam.add(c);
+        String[] names = new String[fam.size()];
+        for (int i = 0; i < fam.size(); i++)
+            names[i] = fam.get(i).name() + "  (" + fam.get(i).get("category") + ")";
+        new AlertDialog.Builder(this)
+            .setTitle("👕 কার পোশাক বদলাবে?")
+            .setItems(names, (d, which) -> {
+                CharacterConfig c = fam.get(which);
+                String[][] vs = FamilyPack.variants(c);
+                String[] labels = new String[vs.length];
+                int cur = c.getInt("clothing", 0);
+                for (int i = 0; i < vs.length; i++)
+                    labels[i] = (i == cur ? "✅ " : "") + vs[i][0];
+                new AlertDialog.Builder(this)
+                    .setTitle("👕 " + c.name() + " — পোশাক বাছো")
+                    .setItems(labels, (d2, v) -> {
+                        FamilyPack.applyClothing(c, v);
+                        getSharedPreferences("golpo_clothing", MODE_PRIVATE)
+                                .edit().putInt(c.id(), v).apply();
+                        updatePreview(0);
+                        setStatus("👕 " + c.name() + "-এর পোশাক বদলে গেছে: "
+                                + vs[v][0] + " — preview/export-এ এটাই আসবে।");
+                    })
+                    .setNegativeButton("বাতিল", null).show();
+            })
+            .setNegativeButton("বাতিল", null).show();
     }
     @Override protected void onResume() {
         super.onResume();
@@ -444,6 +493,28 @@ public class MainActivity extends Activity {
             lp.setMargins(dp(4), dp(2), dp(4), dp(2));
             chip.setLayoutParams(lp);
             chip.setOnClickListener(v -> showRenameDialog());
+            charChips.addView(chip);
+        }
+        // v1.4 family/profession chips: tap inserts "নাম: " into script
+        for (CharacterConfig cc : Model.customCharacters) {
+            if (!FamilyPack.isFamily(cc)) continue;
+            TextView chip = tv("👤 " + cc.name(), 14, 0xFFFFFFFF, true);
+            chip.setPadding(dp(14), dp(8), dp(14), dp(8));
+            GradientDrawable g = new GradientDrawable();
+            g.setColor(cc.get("category").equals("পেশা") ? 0xFF1565C0 : 0xFF6A1B9A);
+            g.setCornerRadius(dp(20));
+            chip.setBackground(g);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.setMargins(dp(4), dp(2), dp(4), dp(2));
+            chip.setLayoutParams(lp);
+            chip.setOnClickListener(v -> {
+                String cur = scriptBox.getText().toString();
+                scriptBox.setText(cur + (cur.endsWith("\n") || cur.isEmpty() ? "" : "\n")
+                        + cc.name() + ": ");
+                scriptBox.setSelection(scriptBox.getText().length());
+                updatePreview(0);
+            });
             charChips.addView(chip);
         }
         // custom characters: tap chip inserts "নাম: " line into script
@@ -604,7 +675,7 @@ public class MainActivity extends Activity {
             if (Updater.isNewerVersion(latest[0], currentVersion())) {
                 handler.post(() -> new AlertDialog.Builder(this)
                         .setTitle("🆕 নতুন আপডেট v" + latest[0])
-                        .setMessage("গল্প Studio-র নতুন version এসেছে। এখনই download করে install করবে?")
+                        .setMessage("Golpo Studio-র নতুন version এসেছে। এখনই download করে install করবে?")
                         .setPositiveButton("⬇️ আপডেট করো", (d, w) -> downloadAndInstall(latest[1]))
                         .setNegativeButton("পরে", null).show());
             } else if (manual) {
@@ -614,7 +685,7 @@ public class MainActivity extends Activity {
     }
     private void downloadAndInstall(final String apkUrl) {
         if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) {
-            setStatus("আগে গল্প Studio-কে install-এর অনুমতি দাও — সেটিংস খুলে দিচ্ছি, Allow করে ফিরে এসে আবার আপডেট চেক চাপো।");
+            setStatus("আগে Golpo Studio-কে install-এর অনুমতি দাও — সেটিংস খুলে দিচ্ছি, Allow করে ফিরে এসে আবার আপডেট চেক চাপো।");
             try {
                 startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                         Uri.parse("package:" + getPackageName())));

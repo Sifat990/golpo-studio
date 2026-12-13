@@ -10,7 +10,9 @@ public class CharacterRenderer {
     private final Paint tp=new Paint(Paint.ANTI_ALIAS_FLAG);
 
     static int colorOf(String s,int def){
-        if(s==null) return def; s=s.toLowerCase();
+        if(s==null) return def;
+        if(s.startsWith("#")&&s.length()==7){ try{return 0xFF000000|Integer.parseInt(s.substring(1),16);}catch(Exception e){return def;} }
+        s=s.toLowerCase();
         if(s.contains("teal"))return 0xFF0E9594; if(s.contains("red"))return 0xFFD64545;
         if(s.contains("blue")||s.contains("navy"))return 0xFF2B6CB0;
         if(s.contains("green"))return 0xFF3E9B4F; if(s.contains("yellow"))return 0xFFF2C94C;
@@ -23,7 +25,9 @@ public class CharacterRenderer {
         return def;
     }
     static int skinOf(String s){
-        if(s==null)return 0xFFF6C99B; s=s.toLowerCase();
+        if(s==null)return 0xFFF6C99B;
+        if(s.startsWith("#")) return colorOf(s,0xFFF6C99B);
+        s=s.toLowerCase();
         if(s.contains("pale"))return 0xFFF3E5DC; if(s.contains("light"))return 0xFFFFDFC4;
         if(s.contains("tan"))return 0xFFE8B088; if(s.contains("deep"))return 0xFFB07A4F;
         if(s.contains("dark"))return 0xFF8D5A33; return 0xFFF6C99B;
@@ -32,12 +36,22 @@ public class CharacterRenderer {
     private Paint stroke(int c,float w){p.setShader(null);p.setStyle(Paint.Style.STROKE);
         p.setStrokeWidth(w);p.setStrokeCap(Paint.Cap.ROUND);p.setStrokeJoin(Paint.Join.ROUND);p.setColor(c);return p;}
     private void circ(Canvas c,float x,float y,float r,int col){c.drawCircle(x,y,r,fill(col));
-        if(((col>>>24)&255)>200&&r>=9)c.drawCircle(x,y,r,stroke(0xFF2B1A12,Math.min(6f,r*0.32f)));}
+        if(((col>>>24)&255)>200&&r>=9)c.drawCircle(x,y,r,stroke(0xFF26201C,Math.min(3f,r*0.32f)));}
     private void oval(Canvas c,float l,float t,float r,float b,int col){c.drawOval(l,t,r,b,fill(col));
-        if(((col>>>24)&255)>200&&(r-l)>=26&&(b-t)>=20)c.drawOval(l,t,r,b,stroke(0xFF2B1A12,5.5f));}
+        if(((col>>>24)&255)>200&&(r-l)>=26&&(b-t)>=20)c.drawOval(l,t,r,b,stroke(0xFF26201C,3f));}
     private void line(Canvas c,float x1,float y1,float x2,float y2,int col,float w){
-        if(w>=13&&((col>>>24)&255)>200)c.drawLine(x1,y1,x2,y2,stroke(0xFF2B1A12,w+8));
+        if(w>=13&&((col>>>24)&255)>200)c.drawLine(x1,y1,x2,y2,stroke(0xFF26201C,w+5));
         c.drawLine(x1,y1,x2,y2,stroke(col,w));}
+
+    static boolean hasFlag(CharacterConfig cfg,String key){
+        for(String f:cfg.get("flags").split(",")) if(f.trim().equals(key)||f.trim().startsWith(key+":")) return true;
+        return false;
+    }
+    static String flagVal(CharacterConfig cfg,String key){
+        for(String f:cfg.get("flags").split(",")){ f=f.trim();
+            if(f.startsWith(key+":")) return f.substring(key.length()+1); }
+        return "";
+    }
 
     /** Draw centred at cx, feet at ground. sc: 1 ≈ 430px tall (before height%). */
     public void draw(Canvas cv,float cx,float ground,float sc,CharacterConfig cfg,
@@ -52,12 +66,23 @@ public class CharacterRenderer {
         drawOne(cv,cx,ground,sc,cfg,mouth,t,speaking,look,view);
     }
 
+    /** Visible age scale: child short, teen, adult full, old slightly stooped-short.
+     *  Age slider change is visible at every step, not only <13 / >=65. */
+    public static float ageScale(int age){
+        if(age<6) return 0.62f;
+        if(age<13) return 0.78f;
+        if(age<20) return 0.90f;
+        if(age<55) return 1.0f;
+        if(age<65) return 0.97f;
+        return 0.93f;
+    }
+
     private void drawOne(Canvas cv,float cx,float ground,float sc,CharacterConfig cfg,
                          float mouth,float t,boolean speaking,int look,String view){
         float speed=0.4f+cfg.getInt("animSpeed",50)/50f;
         float tt=t*speed;
         String pose=cfg.get("pose"), expr=cfg.get("expression");
-        float hScale=cfg.getInt("height",100)/100f;
+        float hScale=cfg.getInt("height",100)/100f*ageScale(cfg.getInt("age",25));
         float bodyW=cfg.get("bodyShape").equals("Slim")?0.82f:cfg.get("bodyShape").equals("Chubby")?1.22f:1f;
         float prop=cfg.get("proportions").equals("Chibi")?1.25f:cfg.get("proportions").equals("Tall")?0.85f:1f;
         if(cfg.getInt("age",25)<13) prop*=1.16f; // child: bigger head
@@ -80,32 +105,42 @@ public class CharacterRenderer {
         cv.rotate(lean,0,-200);
         // shadow
         oval(cv,-95,-14,95,10,0x33000000);
-        int skin=skinOf(cfg.get("skin"));
+        int skin=cfg.get("skinColor").isEmpty()?skinOf(cfg.get("skin")):skinOf(cfg.get("skinColor"));
         int age=cfg.getInt("age",25);
-        int hairCol=age>=65?0xFFECEFF1:colorOf(cfg.get("hairColor"),0xFF2B211C); // v1.1 grey in old age
+        int hairCol=age>=65?0xFFECEFF1:(!cfg.get("hairColorHex").isEmpty()?colorOf(cfg.get("hairColorHex"),0xFF2B211C):colorOf(cfg.get("hairColor"),0xFF2B211C));
         boolean female=cfg.get("gender").equals("Female");
         boolean back=view.equals("Back"), side=view.equals("Side");
         float faceShift=view.equals("Three-quarter")?10:side?26:0;
 
         // ---- legs / lower clothing ----
         float hipY=-150+sit;
-        boolean lungi=!cfg.get("lungi").equals("None");
-        boolean saree=!cfg.get("saree").equals("None");
-        boolean dress=!cfg.get("dress").equals("None")||saree;
-        int pantsCol=colorOf(cfg.get("pants"),0xFF2B3A55);
+        String outfit=cfg.get("outfit");
+        boolean fam=!outfit.isEmpty();
+        boolean lungi=hasFlag(cfg,"lower")&&flagVal(cfg,"lower").equals("lungi")
+                ||outfit.equals("lungi")||(!fam&&!cfg.get("lungi").equals("None"));
+        boolean saree=outfit.equals("sari")||(!fam&&!cfg.get("saree").equals("None"));
+        boolean dress=outfit.equals("frock")||outfit.equals("salwar")||saree
+                ||(!fam&&!cfg.get("dress").equals("None"));
+        int pantsCol=fam?colorOf(cfg.get("bottomColor"),0xFF2B3A55):colorOf(cfg.get("pants"),0xFF2B3A55);
+        int borderCol=cfg.get("borderColor").isEmpty()?0xFFFFC94D:colorOf(cfg.get("borderColor"),0xFFFFC94D);
         float legSwing=0;
         if(pose.equals("Walking")) legSwing=(float)Math.sin(tt*6)*26*legMove;
         if(pose.equals("Running")) legSwing=(float)Math.sin(tt*9)*44*legMove;
         if(pose.equals("Dancing")) legSwing=(float)Math.sin(tt*5)*20*legMove;
         if(dress){
-            int dc=saree?colorOf(cfg.get("saree"),0xFFD64545):colorOf(cfg.get("dress"),0xFFE5487C);
+            int dc=fam?colorOf(cfg.get("bottomColor"),0xFFD64545)
+                    :(saree?colorOf(cfg.get("saree"),0xFFD64545):colorOf(cfg.get("dress"),0xFFE5487C));
             Path skirt=new Path(); skirt.moveTo(-34*bodyW,hipY-70); skirt.lineTo(34*bodyW,hipY-70);
             skirt.lineTo(78*bodyW,-6); skirt.lineTo(-78*bodyW,-6); skirt.close();
-            cv.drawPath(skirt,fill(dc)); cv.drawPath(skirt,stroke(0xFF2B1A12,6));
-            if(saree) line(cv,-70,-22,70,-22,0xFFFFC94D,7); // gold border
+            cv.drawPath(skirt,fill(dc)); cv.drawPath(skirt,stroke(0xFF26201C,3f));
+            if(saree) line(cv,-70,-22,70,-22,borderCol,7); // sari border
+            if(outfit.equals("frock")) for(int i=0;i<6;i++)
+                circ(cv,-42+(i%3)*42,-58-(i/3)*52,7,0xFFFFFFFF); // frock dots
+            if(outfit.equals("salwar")){ line(cv,-24,-52,-24,-16,skin,16);
+                line(cv,24,-52,24,-16,skin,16); }
         } else if(lungi){
-            oval(cv,-52*bodyW,hipY-26,52*bodyW,-34,colorOf(cfg.get("lungi"),0xFF4C7A57));
-            for(int i=-2;i<=2;i++) line(cv,i*20*bodyW,hipY-20,i*20*bodyW,-42,0x55000000,3);
+            oval(cv,-52*bodyW,hipY-26,52*bodyW,-34,fam?pantsCol:colorOf(cfg.get("lungi"),0xFF4C7A57));
+            for(int i=-2;i<=2;i++) line(cv,i*20*bodyW,hipY-20,i*20*bodyW,-42,fam?borderCol:0x55000000,fam?3.5f:3);
             line(cv,-24,hipY-10,-24+legSwing*0.4f,-16,skin,17);
             line(cv,24,hipY-10,24-legSwing*0.4f,-16,skin,17);
         } else {
@@ -124,19 +159,57 @@ public class CharacterRenderer {
         float shY=hipY-118; // shoulders
         String top=!cfg.get("panjabi").equals("None")?cfg.get("panjabi")
                 :!cfg.get("tshirt").equals("None")?cfg.get("tshirt"):cfg.get("shirt");
-        int topCol=dress?(saree?colorOf(cfg.get("saree"),0xFFD64545):colorOf(cfg.get("dress"),0xFFE5487C))
+        int topCol=fam?colorOf(cfg.get("topColor"),0xFF0E9594)
+                :dress?(saree?colorOf(cfg.get("saree"),0xFFD64545):colorOf(cfg.get("dress"),0xFFE5487C))
                 :colorOf(top,0xFF0E9594);
         if(top.equals("None")&&!dress) topCol=skin;
         Path torso=new Path();
         torso.moveTo(-52*bodyW,shY); torso.quadTo(0,shY-16,52*bodyW,shY);
-        torso.lineTo(44*bodyW,hipY+8); torso.lineTo(-44*bodyW,hipY+8); torso.close();
+        float torsoBot=(outfit.equals("panjabi")||outfit.equals("coat")||outfit.equals("frock")
+                ||outfit.equals("salwar")||outfit.equals("uniform"))?hipY+34:hipY+8;
+        torso.lineTo(44*bodyW,torsoBot); torso.lineTo(-44*bodyW,torsoBot); torso.close();
         cv.drawPath(torso,fill(topCol));
-        cv.drawPath(torso,stroke(0xFF2B1A12,6));
-        if(!cfg.get("panjabi").equals("None")){ line(cv,0,shY+4,0,hipY,0x66000000,4);
-            for(int i=0;i<3;i++) circ(cv,0,shY+24+i*26,4,0xFFFFC94D); }
-        else if(!dress){ Path col=new Path(); col.moveTo(-18,shY-4); col.lineTo(0,shY+22);
+        cv.drawPath(torso,stroke(0xFF26201C,3f));
+        if(outfit.equals("panjabi")||outfit.equals("coat")||outfit.equals("uniform")
+                ||outfit.equals("shirt")||outfit.equals("shirt_long")
+                ||(!fam&&!cfg.get("panjabi").equals("None"))){
+            line(cv,0,shY+4,0,torsoBot-6,0x66000000,3.5f);
+            for(int i=0;i<3;i++) circ(cv,0,shY+24+i*26,4,0xFF26201C); }
+        else if(outfit.equals("tshirt")){
+            cv.drawArc(-18,shY-8,18,shY+22,0,180,false,stroke(0xFF26201C,4));
+            line(cv,-44*bodyW,hipY-2,44*bodyW,hipY-2,0xFF212121,9); // belt
+            cv.drawRoundRect(-10,hipY-10,10,hipY+6,3,3,fill(0xFFE0E0E0));
+            cv.drawRoundRect(-10,hipY-10,10,hipY+6,3,3,stroke(0xFF26201C,3));
+        }
+        else if(!dress&&!fam){ Path col=new Path(); col.moveTo(-18,shY-4); col.lineTo(0,shY+22);
             col.lineTo(18,shY-4); col.close(); cv.drawPath(col,fill(0xFFFFFFFF)); }
-        if(saree) line(cv,-46*bodyW,shY+10,40*bodyW,hipY-6,0xFFFFC94D,9); // anchal
+        if(saree) line(cv,-46*bodyW,torsoBot-8,38*bodyW,shY+12,borderCol,9); // anchal
+        // v1.4 family accessories on torso
+        if(hasFlag(cfg,"gamcha")){ int gc=colorOf(flagVal(cfg,"gamcha"),0xFFE53935);
+            Path g=new Path(); g.moveTo(16*bodyW,shY+2); g.lineTo(46*bodyW,shY+2);
+            g.lineTo(42*bodyW,hipY+40); g.lineTo(14*bodyW,hipY+30); g.close();
+            cv.drawPath(g,fill(gc)); cv.drawPath(g,stroke(0xFF26201C,3f));
+            for(int i=0;i<3;i++) line(cv,15*bodyW,shY+30+i*30,44*bodyW,shY+24+i*30,0xFFFFFFFF,4); }
+        if(hasFlag(cfg,"apron")){ int ac=colorOf(flagVal(cfg,"apron"),0xFFFFECB3);
+            Path a=new Path(); a.moveTo(-34*bodyW,shY+24); a.lineTo(34*bodyW,shY+24);
+            a.lineTo(38*bodyW,hipY+40); a.lineTo(-38*bodyW,hipY+40); a.close();
+            cv.drawPath(a,fill(ac)); cv.drawPath(a,stroke(0xFF26201C,3f)); }
+        if(hasFlag(cfg,"vest")){ int vc=colorOf(flagVal(cfg,"vest"),0xFF004D40);
+            Path v1=new Path(); v1.moveTo(-50*bodyW,shY+2); v1.lineTo(-10*bodyW,shY+2);
+            v1.lineTo(-14*bodyW,torsoBot); v1.lineTo(-44*bodyW,torsoBot); v1.close();
+            Path v2=new Path(); v2.moveTo(50*bodyW,shY+2); v2.lineTo(10*bodyW,shY+2);
+            v2.lineTo(14*bodyW,torsoBot); v2.lineTo(44*bodyW,torsoBot); v2.close();
+            cv.drawPath(v1,fill(vc)); cv.drawPath(v1,stroke(0xFF26201C,3f));
+            cv.drawPath(v2,fill(vc)); cv.drawPath(v2,stroke(0xFF26201C,3f)); }
+        if(hasFlag(cfg,"inner")){ int ic=colorOf(flagVal(cfg,"inner"),0xFF90CAF9);
+            Path inn=new Path(); inn.moveTo(-20,shY-2); inn.lineTo(0,shY+48); inn.lineTo(20,shY-2); inn.close();
+            cv.drawPath(inn,fill(ic)); cv.drawPath(inn,stroke(0xFF26201C,3f));
+            if(hasFlag(cfg,"stethoscope")){
+                cv.drawArc(-26,shY+18,26,shY+82,20,140,false,stroke(0xFF26201C,5));
+                circ(cv,24,shY+68,10,0xFF78909C); } }
+        if(hasFlag(cfg,"badge")) circ(cv,28*bodyW,shY+38,11,0xFFFFD54F);
+        if(hasFlag(cfg,"tape")){ line(cv,-32*bodyW,shY+8,36*bodyW,hipY,0xFFFDD835,9);
+            line(cv,-32*bodyW,shY+8,36*bodyW,hipY,0xFF26201C,2); }
 
         // ---- arms (rigged, pose-driven) ----
         float armSwing=speaking?(float)Math.sin(tt*3.4)*18*handMove:0;
@@ -153,10 +226,30 @@ public class CharacterRenderer {
         String giveItem=cfg.get("giveItem"); int giveDir=cfg.getInt("giveDir",1);
         boolean giving=!giveItem.isEmpty();
         if(giving){ if(giveDir<0){lHx=-118*bodyW;lHy=shY+34;} else {rHx=118*bodyW;rHy=shY+34;} }
-        line(cv,-48*bodyW,shY+10,lHx,lHy,topCol,21);
+        boolean longSleeve=outfit.equals("panjabi")||outfit.equals("coat")||outfit.equals("uniform")
+                ||outfit.equals("sari")||outfit.equals("salwar")||outfit.equals("shirt_long")||!fam;
+        if(longSleeve){
+            line(cv,-48*bodyW,shY+10,lHx,lHy,topCol,21);
+            line(cv,48*bodyW,shY+10,rHx,rHy,topCol,21);
+        } else { // short sleeve, skin forearm (sheet style)
+            float lMx=-48*bodyW+(lHx+48*bodyW)*0.42f, lMy=shY+10+(lHy-shY-10)*0.42f;
+            float rMx=48*bodyW+(rHx-48*bodyW)*0.42f, rMy=shY+10+(rHy-shY-10)*0.42f;
+            line(cv,-48*bodyW,shY+10,lMx,lMy,topCol,26);
+            line(cv,lMx,lMy,lHx,lHy,skin,17);
+            line(cv,48*bodyW,shY+10,rMx,rMy,topCol,26);
+            line(cv,rMx,rMy,rHx,rHy,skin,17);
+        }
         line(cv,lHx,lHy,lHx,lHy+16,skin,16); circ(cv,lHx,lHy+20,11,skin);
-        line(cv,48*bodyW,shY+10,rHx,rHy,topCol,21);
         line(cv,rHx,rHy,rHx,rHy+16,skin,16); circ(cv,rHx,rHy+20,11,skin);
+        if(hasFlag(cfg,"stick")&&!giving){
+            line(cv,lHx-4,lHy+8,lHx-10,-4,0xFF6D4C41,6);
+            cv.drawArc(lHx-24,lHy-16,lHx+12,lHy+18,90,180,false,stroke(0xFF6D4C41,6)); }
+        if(hasFlag(cfg,"book")&&!giving){
+            int bc2=colorOf(flagVal(cfg,"book"),0xFF1565C0);
+            cv.drawRoundRect(rHx-6,rHy-6,rHx+38,rHy+52,5,5,fill(bc2));
+            cv.drawRoundRect(rHx-6,rHy-6,rHx+38,rHy+52,5,5,stroke(0xFF26201C,3f));
+            line(cv,rHx+4,rHy+12,rHx+28,rHy+12,0xFFFFFFFF,4);
+            line(cv,rHx+4,rHy+24,rHx+28,rHy+24,0xFFFFFFFF,4); }
         if(giving){ float ix=giveDir<0?lHx:rHx, iy=(giveDir<0?lHy:rHy)+18;
             if(giveItem.equals("money")){ cv.save(); cv.translate(ix,iy); cv.rotate(giveDir*-8);
                 cv.drawRoundRect(-34,-20,34,20,5,5,fill(0xFF43A047));
@@ -185,35 +278,75 @@ public class CharacterRenderer {
         float fw=cfg.get("faceShape").equals("Oval")?0.86f:cfg.get("faceShape").equals("Square")?1.08f:1f;
         oval(cv,-headR*fw,-headR,headR*fw,headR,skin);
         oval(cv,-headR*fw,-headR,headR*fw,headR,0x00000000);
-        cv.drawOval(-headR*fw,-headR,headR*fw,headR,stroke(0xFF2B1A12,6));
+        cv.drawOval(-headR*fw,-headR,headR*fw,headR,stroke(0xFF26201C,3f));
         // cheeks
         circ(cv,-34*fw,20,11,0x33E5487C); circ(cv,34*fw,20,11,0x33E5487C);
 
-        boolean hijab=!cfg.get("hijab").equals("None");
+        boolean hijab=hasFlag(cfg,"hijab")||!cfg.get("hijab").equals("None");
         if(back){
             // back of head: hair covers whole head
-            oval(cv,-headR*fw-4,-headR-6,headR*fw+4,headR+16,hijab?colorOf(cfg.get("hijab"),0xFF7B4FA6):hairCol);
+            oval(cv,-headR*fw-4,-headR-6,headR*fw+4,headR+16,hijab?colorOf(hasFlag(cfg,"hijab")?flagVal(cfg,"hijab"):cfg.get("hijab"),0xFF7B4FA6):hairCol);
         } else {
             drawFace(cv,cfg,headR,fw,faceShift,mouth,t,speaking,look,expr,side);
             drawHair(cv,cfg,headR,fw,hairCol,female,hijab);
-            if(!cfg.get("beard").equals("None")&&!female){
-                int bc=cfg.get("beard").contains("Grey")?0xFFECEFF1:hairCol;
+            if(hasFlag(cfg,"moustache")&&!female)
+                cv.drawArc(-26,26,26,52,10,160,false,
+                    stroke(age>=65?0xFFECEFF1:colorOf(flagVal(cfg,"moustache"),0xFF212121),11));
+            if((hasFlag(cfg,"beard")||!cfg.get("beard").equals("None"))&&!female){
+                int bc=hasFlag(cfg,"beard")?(age>=65?0xFFECEFF1:colorOf(flagVal(cfg,"beard"),0xFF212121))
+                        :cfg.get("beard").contains("Grey")?0xFFECEFF1:hairCol;
                 if(cfg.get("beard").contains("Moustache"))
                     cv.drawArc(-26,26,26,52,10,160,false,stroke(bc,10));
                 else { Path beard=new Path(); beard.moveTo(-44*fw,6);
                     beard.quadTo(0,headR+34,44*fw,6); beard.quadTo(0,44,-44*fw,6); beard.close();
-                    cv.drawPath(beard,fill(bc)); cv.drawPath(beard,stroke(0xFF2B1A12,5));
+                    cv.drawPath(beard,fill(bc)); cv.drawPath(beard,stroke(0xFF26201C,3f));
                     cv.drawArc(-24,24,24,50,10,160,false,stroke(bc,10)); }
             }
-            if(!cfg.get("glasses").equals("None")){
+            if(hasFlag(cfg,"glasses")||!cfg.get("glasses").equals("None")){
                 int gc=0xFF263238;
                 cv.drawCircle(-26+faceShift,-6,21,stroke(gc,4.5f));
                 cv.drawCircle(26+faceShift,-6,21,stroke(gc,4.5f));
                 line(cv,-5+faceShift,-8,5+faceShift,-8,gc,4);
             }
-            if(!cfg.get("jewelry").equals("None")){
+            if(hasFlag(cfg,"tip")) circ(cv,faceShift,-headR*0.42f,7,0xFFC62828);
+            if(hasFlag(cfg,"earring")||!cfg.get("jewelry").equals("None")){
                 circ(cv,-headR*fw+2,16,6,0xFFFFC94D); circ(cv,headR*fw-2,16,6,0xFFFFC94D);
-                cv.drawArc(-26,headR-26,26,headR+16,25,130,false,stroke(0xFFFFC94D,5));
+                if(!cfg.get("jewelry").equals("None")) cv.drawArc(-26,headR-26,26,headR+16,25,130,false,stroke(0xFFFFC94D,5));
+            }
+        }
+        // v1.4 tupi / flower / family hats
+        if(hasFlag(cfg,"flower")&&!hijab){
+            float fx=-headR*fw*0.62f, fy=-headR*0.78f;
+            circ(cv,fx,fy-9,7,0xFFFDD835); circ(cv,fx-9,fy,7,0xFFFDD835);
+            circ(cv,fx+9,fy,7,0xFFFDD835); circ(cv,fx,fy+9,7,0xFFFDD835);
+            circ(cv,fx,fy,5,0xFFFF9800); }
+        if(hasFlag(cfg,"tupi")&&!hijab){
+            Path tp2=new Path();
+            tp2.moveTo(-headR*fw*0.82f,-headR*0.42f); tp2.lineTo(-headR*fw*0.70f,-headR*1.10f);
+            tp2.lineTo(headR*fw*0.70f,-headR*1.10f); tp2.lineTo(headR*fw*0.82f,-headR*0.42f);
+            tp2.close(); cv.drawPath(tp2,fill(0xFFFFFFFF)); cv.drawPath(tp2,stroke(0xFF26201C,3f));
+            for(int i=-2;i<=2;i++) line(cv,i*headR*fw*0.28f,-headR*1.02f,i*headR*fw*0.30f,-headR*0.55f,0xFFB0BEC5,2.5f); }
+        if(hasFlag(cfg,"hat")&&!hijab){
+            String hv=flagVal(cfg,"hat"); String[] hp=hv.split(":");
+            String kind=hp[0]; int hcol=hp.length>1?colorOf(hp[1],0xFF1A3A6B):0xFF1A3A6B;
+            if(kind.equals("straw")){
+                oval(cv,-headR*1.55f,-headR*0.80f,headR*1.55f,-headR*0.30f,0xFFF6D365);
+                Path sh2=new Path(); sh2.moveTo(-headR*0.75f,-headR*0.62f);
+                sh2.lineTo(-headR*0.55f,-headR*1.28f); sh2.lineTo(headR*0.55f,-headR*1.28f);
+                sh2.lineTo(headR*0.75f,-headR*0.62f); sh2.close();
+                cv.drawPath(sh2,fill(0xFFF9E07A)); cv.drawPath(sh2,stroke(0xFF26201C,3f));
+                line(cv,-headR*0.68f,-headR*0.80f,headR*0.68f,-headR*0.80f,0xFF2E7D32,9);
+            } else if(kind.equals("nurse")){
+                cv.drawRoundRect(-headR*0.55f,-headR*1.24f,headR*0.55f,-headR*0.74f,8,8,fill(0xFFFFFFFF));
+                cv.drawRoundRect(-headR*0.55f,-headR*1.24f,headR*0.55f,-headR*0.74f,8,8,stroke(0xFF26201C,3f));
+                line(cv,0,-headR*1.16f,0,-headR*0.82f,0xFFE53935,7);
+                line(cv,-12,-headR*0.99f,12,-headR*0.99f,0xFFE53935,7);
+            } else { // police / cap / helmet
+                cv.drawArc(-headR*fw,-headR*1.18f,headR*fw,headR*0.22f,180,180,true,fill(hcol));
+                cv.drawArc(-headR*fw,-headR*1.18f,headR*fw,headR*0.22f,180,180,false,stroke(0xFF26201C,3f));
+                if(kind.equals("helmet")) line(cv,-headR*1.08f,-headR*0.48f,headR*1.08f,-headR*0.48f,hcol,10);
+                else oval(cv,-headR*1.05f,-headR*0.64f,headR*1.05f,-headR*0.32f,hcol);
+                if(kind.equals("police")) circ(cv,0,-headR*0.92f,9,0xFFFFD54F);
             }
         }
         // hat
@@ -224,11 +357,11 @@ public class CharacterRenderer {
             else if(hat.contains("Crown")){ Path cr=new Path();
                 cr.moveTo(-36,-headR+18); cr.lineTo(-36,-headR-24); cr.lineTo(-18,-headR-4);
                 cr.lineTo(0,-headR-32); cr.lineTo(18,-headR-4); cr.lineTo(36,-headR-24);
-                cr.lineTo(36,-headR+18); cr.close(); cv.drawPath(cr,fill(0xFFFFC94D)); cv.drawPath(cr,stroke(0xFF2B1A12,5));
+                cr.lineTo(36,-headR+18); cr.close(); cv.drawPath(cr,fill(0xFFFFC94D)); cv.drawPath(cr,stroke(0xFF26201C,3f));
                 circ(cv,0,-headR-2,7,0xFFD64545); }
             else if(hat.contains("Wizard")){ Path wz=new Path();
                 wz.moveTo(-40,-headR+20); wz.lineTo(14,-headR-92); wz.lineTo(42,-headR+20);
-                wz.close(); cv.drawPath(wz,fill(0xFF5E35B1)); cv.drawPath(wz,stroke(0xFF2B1A12,5));
+                wz.close(); cv.drawPath(wz,fill(0xFF5E35B1)); cv.drawPath(wz,stroke(0xFF26201C,3f));
                 oval(cv,-headR-14,-headR+10,headR+14,-headR+32,0xFF4527A0); }
             else if(hat.contains("Cap")){ cv.drawArc(-headR,-headR-8,headR,headR-30,180,180,true,fill(0xFFD64545));
                 oval(cv,0,-headR+8,headR+34,-headR+26,0xFFB03A3A); }
@@ -237,7 +370,7 @@ public class CharacterRenderer {
         if(cfg.get("customAccessory").contains("Animal Ears")||cfg.get("type").equals("Animal")){
             Path e1=new Path(); e1.moveTo(-44,-headR+16); e1.lineTo(-52,-headR-34); e1.lineTo(-18,-headR-8); e1.close();
             Path e2=new Path(); e2.moveTo(44,-headR+16); e2.lineTo(52,-headR-34); e2.lineTo(18,-headR-8); e2.close();
-            cv.drawPath(e1,fill(hairCol)); cv.drawPath(e1,stroke(0xFF2B1A12,5)); cv.drawPath(e2,fill(hairCol)); cv.drawPath(e2,stroke(0xFF2B1A12,5));
+            cv.drawPath(e1,fill(hairCol)); cv.drawPath(e1,stroke(0xFF26201C,3f)); cv.drawPath(e2,fill(hairCol)); cv.drawPath(e2,stroke(0xFF26201C,3f));
         }
         cv.restore();
 
@@ -269,8 +402,8 @@ public class CharacterRenderer {
             float ex=s*eyeDX+shift;
             if(closed){ cv.drawArc(ex-13,eyeY-8,ex+13,eyeY+10,15,150,false,stroke(0xFF3E2723,4.5f)); }
             else{
-                float ew=cfg.get("eyeShape").equals("Almond")?16:15;
-                float eh=cfg.get("eyeShape").equals("Big")?19:cfg.get("eyeShape").equals("Small")?10:16;
+                float ew=cfg.get("eyeShape").equals("Almond")?17:16;
+                float eh=cfg.get("eyeShape").equals("Big")?22:cfg.get("eyeShape").equals("Small")?12:20;
                 if(expr.equals("Surprised")||expr.equals("Scared")||expr.equals("Excited")) eh+=4;
                 oval(cv,ex-ew,eyeY-eh,ex+ew,eyeY+eh,0xFFFFFFFF);
                 circ(cv,ex+lookX,eyeY,eh*0.55f,iris);
@@ -322,7 +455,7 @@ public class CharacterRenderer {
         } else if(expr.equals("Laughing")||expr.equals("Excited")){
             Path laugh=new Path(); laugh.moveTo(shift-24,my);
             laugh.quadTo(shift,my+38,shift+24,my); laugh.close();
-            cv.drawPath(laugh,fill(0xFF7A2E2E)); cv.drawPath(laugh,stroke(0xFF2B1A12,4));
+            cv.drawPath(laugh,fill(0xFF7A2E2E)); cv.drawPath(laugh,stroke(0xFF26201C,3f));
             oval(cv,shift-20,my-3,shift+20,my+9,0xFFFFFFFF);
         } else if(expr.equals("Confused")||expr.equals("Thinking")){
             cv.drawArc(shift-14,my,shift+16,my+20,20,120,false,stroke(0xFF8B4B48,5));
@@ -335,7 +468,7 @@ public class CharacterRenderer {
     private void drawHair(Canvas cv,CharacterConfig cfg,float headR,float fw,int hairCol,
                           boolean female,boolean hijab){
         if(hijab){
-            int hc=colorOf(cfg.get("hijab"),0xFF7B4FA6);
+            int hc=colorOf(hasFlag(cfg,"hijab")?flagVal(cfg,"hijab"):cfg.get("hijab"),0xFF7B4FA6);
             Path h=new Path();
             h.moveTo(-headR*fw-10,headR+42);
             h.quadTo(-headR*fw-16,-headR-14,0,-headR-16);
@@ -343,10 +476,11 @@ public class CharacterRenderer {
             h.lineTo(headR*fw-16,headR+42);
             h.quadTo(headR*fw+2,-headR+16,0,-headR+12);
             h.quadTo(-headR*fw-2,-headR+16,-headR*fw+16,headR+42);
-            h.close(); cv.drawPath(h,fill(hc)); cv.drawPath(h,stroke(0xFF2B1A12,6));
+            h.close(); cv.drawPath(h,fill(hc)); cv.drawPath(h,stroke(0xFF26201C,3f));
             return;
         }
         String style=cfg.get("hairStyle");
+        if(style.equals("Baby")){ cv.drawArc(-18,-headR-4,22,-headR+30,180,160,false,stroke(hairCol,6)); return; }
         if(style.equals("Bald")){ cv.drawArc(-30,-headR+8,10,-headR+34,190,120,false,stroke(0x66FFFFFF,5)); return; }
         if(style.equals("Long")||style.equals("Braid")){
             oval(cv,-headR*fw-12,-headR-8,-headR*fw+22,headR+86,hairCol);
@@ -370,7 +504,7 @@ public class CharacterRenderer {
             cap.quadTo(headR*fw*0.5f,-headR*0.72f,0,-headR*0.66f);
             cap.quadTo(-headR*fw*0.5f,-headR*0.72f,-headR*fw,-headR*0.28f);
         }
-        cap.close(); cv.drawPath(cap,fill(hairCol)); cv.drawPath(cap,stroke(0xFF2B1A12,6));
+        cap.close(); cv.drawPath(cap,fill(hairCol)); cv.drawPath(cap,stroke(0xFF26201C,3f));
         cv.drawArc(-headR*0.55f,-headR-2,headR*0.2f,-headR*0.55f,190,110,false,stroke(0x44FFFFFF,7));
     }
 }

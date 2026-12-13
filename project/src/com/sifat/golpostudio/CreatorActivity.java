@@ -125,7 +125,8 @@ public class CreatorActivity extends Activity {
         super.onCreate(b);
         store=new CharacterStore(this);
         custom=store.loadCustom();
-        presets=CharacterStore.loadPresets(this);
+        presets=new ArrayList<>(FamilyPack.all());
+        presets.addAll(CharacterStore.loadPresets(this));
         if(!custom.isEmpty()) cfg=custom.get(0).copy();
         tts=new TextToSpeech(this,s->{});
 
@@ -134,7 +135,7 @@ public class CreatorActivity extends Activity {
         ScrollView scroll=new ScrollView(this);
         LinearLayout root=new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(18),dp(18),dp(18),dp(130));
+        root.setPadding(dp(18),dp(356),dp(18),dp(130)); // room for sticky preview
         scroll.addView(root); frame.addView(scroll);
 
         LinearLayout header=new LinearLayout(this);
@@ -148,25 +149,34 @@ public class CreatorActivity extends Activity {
         Button back=pill("← ফিরে যাও",false); back.setOnClickListener(v->finish());
         header.addView(back); root.addView(header);
 
-        // live preview
+        // live preview — STICKY at top, always visible while scrolling controls
         LinearLayout prevCard=card();
-        previewName=tv("",18,GOLD,true); prevCard.addView(previewName);
+        prevCard.setPadding(dp(14),dp(10),dp(14),dp(10));
+        previewName=tv("",16,GOLD,true); prevCard.addView(previewName);
         preview=new PreviewView(this);
         preview.setBackground(grad(new int[]{0xFFBFE3F2,0xFFE8F6E9},18));
-        LinearLayout.LayoutParams plp=new LinearLayout.LayoutParams(-1,dp(380));
-        plp.topMargin=dp(10); prevCard.addView(preview,plp);
+        LinearLayout.LayoutParams plp=new LinearLayout.LayoutParams(-1,dp(238));
+        plp.topMargin=dp(6); prevCard.addView(preview,plp);
         LinearLayout act1=row();
         Button save=pill("💾 Save",true); save.setOnClickListener(v->saveCurrent());
         Button use=pill("📝 Script-এ ব্যবহার",false); use.setOnClickListener(v->useInStory());
         act1.addView(save,weight()); act1.addView(use,weight()); prevCard.addView(act1);
+        FrameLayout.LayoutParams stickyLp=new FrameLayout.LayoutParams(-1,-2);
+        stickyLp.gravity=Gravity.TOP;
+        stickyLp.setMargins(dp(18),dp(10),dp(18),0);
+        prevCard.setElevation(dp(18));
+        frame.addView(prevCard,stickyLp);
+        // character actions (in scroll)
+        LinearLayout actCard=card();
+        actCard.addView(tv("👤 Character Actions",18,TXT,true));
         LinearLayout act2=row();
         Button nw=pill("➕ নতুন",false); nw.setOnClickListener(v->{cfg=new CharacterConfig();syncControls();refreshPreview();});
         Button dup=pill("⧉ Duplicate",false); dup.setOnClickListener(v->duplicate());
-        Button fav=pill("★ Favorite",false); fav.setOnClickListener(v->{cfg.favorite=!cfg.favorite;saveCurrent();});
+        Button fav=pill("★ Favorite",false); fav.setOnClickListener(v->{cfg.favorite=!cfg.favorite;saveCurrent();refreshPreview();});
         Button del=pill("🗑 Delete",false); del.setOnClickListener(v->deleteCurrent());
         act2.addView(nw,weight());act2.addView(dup,weight());act2.addView(fav,weight());act2.addView(del,weight());
-        prevCard.addView(act2);
-        root.addView(prevCard);
+        actCard.addView(act2);
+        root.addView(actCard);
 
         // 10. library
         root.addView(libraryCard());
@@ -200,7 +210,7 @@ public class CreatorActivity extends Activity {
     private LinearLayout libraryCard(){
         LinearLayout c=card();
         c.addView(tv("10. Character Library",18,TXT,true));
-        c.addView(tv("120 bundled pack + তোমার custom character — tap করলেই editor-এ আসবে",13,SUB,false));
+        c.addView(tv("৩৩ যৌথ ফ্যামিলি/পেশা + 120 bundled pack + তোমার custom — tap করলেই editor-এ আসবে",13,SUB,false));
         searchBox=new EditText(this); searchBox.setHint("🔍 Search character…");
         searchBox.setTextColor(TXT); searchBox.setHintTextColor(0xFF7FA38C);
         searchBox.addTextChangedListener(new android.text.TextWatcher(){
@@ -209,7 +219,7 @@ public class CreatorActivity extends Activity {
             public void afterTextChanged(android.text.Editable s){}});
         c.addView(searchBox);
         LinearLayout fr=row();
-        fCategory=filterSpinner(fr,"Category",new String[]{"All","Family & Home","Village Life","School & Campus","Hospital & Care","Police & Public Service","Business & City","Royal & Historical","Fantasy & Magic","Animals & Birds","Mystery & Spooky","Sports & Action","World Characters","My Characters"});
+        fCategory=filterSpinner(fr,"Category",new String[]{"All","যৌথ ফ্যামিলি","পেশা","Family & Home","Village Life","School & Campus","Hospital & Care","Police & Public Service","Business & City","Royal & Historical","Fantasy & Magic","Animals & Birds","Mystery & Spooky","Sports & Action","World Characters","My Characters"});
         fStyle=filterSpinner(fr,"Style",new String[]{"All","2D Cartoon","Flat","Storybook","Hand-drawn"});
         c.addView(fr);
         LinearLayout fr2=row();
@@ -307,7 +317,9 @@ public class CreatorActivity extends Activity {
             sp.setTag(opts);
             sp.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){
                 public void onItemSelected(AdapterView<?> p,View v,int i,long id){
-                    if(building)return; cfg.set(key,opts[i]); refreshPreview();}
+                    if(building)return;
+                    applyChoice(key,opts[i]);
+                    syncControls(); refreshPreview();}
                 public void onNothingSelected(AdapterView<?> p){}});
             controls.put(key,sp); col.addView(sp);
         } else if(kind.equals("slider")){
@@ -316,7 +328,9 @@ public class CreatorActivity extends Activity {
             final TextView val=tv("",14,GOLD,true);
             sb.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
                 public void onProgressChanged(SeekBar s,int prog,boolean user){
-                    val.setText(String.valueOf(prog));
+                    val.setText(key.equals("age")
+                        ? prog+" ("+(prog<13?"শিশু":prog<20?"কিশোর":prog<55?"প্রাপ্তবয়স্ক":prog<65?"পাকা বয়স":"বৃদ্ধ")+")"
+                        : String.valueOf(prog));
                     if(!building&&user){cfg.set(key,String.valueOf(prog));refreshPreview();}}
                 public void onStartTrackingTouch(SeekBar s){}
                 public void onStopTrackingTouch(SeekBar s){}});
@@ -340,6 +354,54 @@ public class CreatorActivity extends Activity {
             controls.put(key,et); col.addView(et);
         }
         return col;
+    }
+    /** Every control change must show in live preview immediately.
+     *  Clothing: last-changed wins (old precedence panjabi>tshirt>shirt and
+     *  saree/dress overriding top hid changes). Family-pack characters map
+     *  the choice onto outfit/topColor so their sheet outfit updates too. */
+    private void applyChoice(String key,String val){
+        cfg.set(key,val);
+        boolean fam=FamilyPack.isFamily(cfg);
+        String hex=String.format("#%06X",CharacterRenderer.colorOf(val,0xFF0E9594)&0xFFFFFF);
+        if(fam){
+            if(key.equals("shirt")&&!val.equals("None")){cfg.set("outfit","shirt_long");cfg.set("topColor",hex);}
+            else if(key.equals("tshirt")&&!val.equals("None")){cfg.set("outfit","tshirt");cfg.set("topColor",hex);}
+            else if(key.equals("panjabi")&&!val.equals("None")){cfg.set("outfit","panjabi");cfg.set("topColor",hex);}
+            else if(key.equals("saree")&&!val.equals("None")){cfg.set("outfit","sari");cfg.set("topColor",hex);cfg.set("bottomColor",hex);}
+            else if(key.equals("dress")&&!val.equals("None")){cfg.set("outfit","salwar");cfg.set("topColor",hex);cfg.set("bottomColor",hex);}
+            else if(key.equals("pants")){cfg.set("bottomColor",hex);
+                cfg.set("flags",cfg.get("flags").replace("lower:lungi","").replace(",,",","));}
+            else if(key.equals("lungi")&&!val.equals("None")){
+                if(!cfg.get("flags").contains("lower:lungi"))
+                    cfg.set("flags",cfg.get("flags")+",lower:lungi");
+                cfg.set("bottomColor",hex);}
+            else if(key.equals("hijab")){
+                String fl=cfg.get("flags").replaceAll("hijab:#[0-9a-fA-F]+","").replace(",,",",");
+                if(!val.equals("None")) fl=fl+",hijab:"+hex;
+                cfg.set("flags",fl);}
+            else if(key.equals("hat")){
+                String fl=cfg.get("flags").replaceAll("hat:[a-z]+(:#[0-9a-fA-F]+)?","").replace(",,",",");
+                if(val.contains("Straw")) fl=fl+",hat:straw";
+                else if(val.contains("Cap")) fl=fl+",hat:cap:#212121";
+                cfg.set("flags",fl);}
+            else if(key.equals("glasses")){
+                String fl=cfg.get("flags").replace("glasses","").replace(",,",",");
+                if(!val.equals("None")) fl=fl+",glasses";
+                cfg.set("flags",fl);}
+            else if(key.equals("hairColor")) cfg.set("hairColorHex",hex);
+            else if(key.equals("skin")) cfg.set("skinColor",
+                String.format("#%06X",CharacterRenderer.skinOf(val)&0xFFFFFF));
+            return;
+        }
+        if(val.equals("None"))return;
+        if(key.equals("shirt")||key.equals("tshirt")||key.equals("panjabi")){
+            if(!key.equals("shirt"))cfg.set("shirt","None");
+            if(!key.equals("tshirt"))cfg.set("tshirt","None");
+            if(!key.equals("panjabi"))cfg.set("panjabi","None");
+            cfg.set("saree","None"); cfg.set("dress","None");
+        }
+        if(key.equals("saree"))cfg.set("dress","None");
+        if(key.equals("dress"))cfg.set("saree","None");
     }
     private void syncControls(){
         building=true;

@@ -1,4 +1,4 @@
-# গল্প Studio (Golpo Studio) v0.2
+# গল্প Studio (Golpo Studio) v0.3
 
 Original Bengali story-to-cartoon-video app. Everything on-device, no server.
 
@@ -15,6 +15,12 @@ Character প্রথমবার পর্দায় হেঁটে ঢো�
 `project/build.sh` — native Java, manual pipeline (aapt2 → javac → d8 → zipalign → apksigner),
 minSdk 24 / targetSdk 34, own keystore (`project/golpo.keystore`, passwords in `project/KEYSTORE_INFO.txt`).
 
+## v0.3
+- **Character name change**: "✏️ Character-এর নাম বদলাও" button — anyone can rename any
+  of the 6 characters; names saved on the phone (SharedPreferences), script speaker tags
+  auto-rewritten to the new names, caption name chip shows the custom name, old default
+  names still parse, duplicate names rejected, "↩️ সব আগের নাম" resets all to default.
+
 ## v0.2
 - 6 characters redrawn much more detailed: shading, outlines, iris/highlight eyes + blink,
   teeth/tongue mouth, hair detail (spiky / braid+bow / tupi+beard / bun+tip / straw hat / glasses),
@@ -27,7 +33,7 @@ minSdk 24 / targetSdk 34, own keystore (`project/golpo.keystore`, passwords in `
   installs via PackageInstaller. Manual "🔄 আপডেট চেক" button + version label too.
   INTERNET permission is only for this updater; story/voice/video never leave the phone.
 
-## Honest limits (v0.2 vs Cartoon Studio Pro)
+## Honest limits (v0.3 vs Cartoon Studio Pro)
 - 6 characters (theirs: 367 claimed), 4 scenes (theirs: 250+ items/scenes).
 - Detailed but still code-drawn vector characters (not painted art); no actions library (sit/run/age), no music/SFX library,
   no thumbnail/SEO generator, no dialect script generator, one scene per video, max 2 characters on stage.

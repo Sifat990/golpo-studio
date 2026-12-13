@@ -15,6 +15,20 @@ public class Model {
         CharType(String bn, int color) { this.bn = bn; this.color = color; }
     }
 
+    /** Custom character names (v0.3): anyone can rename any character.
+     *  null/empty = default name. Loaded/saved by MainActivity (SharedPreferences). */
+    public static final String[] customNames = new String[CharType.values().length];
+
+    public static String displayName(CharType c) {
+        String n = customNames[c.ordinal()];
+        return (n != null && !n.trim().isEmpty()) ? n.trim() : c.bn;
+    }
+
+    public static void setCustomName(CharType c, String name) {
+        customNames[c.ordinal()] = (name == null || name.trim().isEmpty()
+                || name.trim().equals(c.bn)) ? null : name.trim();
+    }
+
     public static class Line {
         public CharType speaker; public String text;
         public Line(CharType s, String t) { speaker = s; text = t; }
@@ -30,14 +44,16 @@ public class Model {
             if (s.isEmpty()) continue;
             CharType sp = null; String text = s;
             int colon = Math.max(s.indexOf(':'), s.indexOf('ঃ'));
-            if (colon > 0 && colon < 14) {
+            if (colon > 0 && colon < 26) {
                 String name = s.substring(0, colon).trim();
-                for (CharType c : CharType.values()) if (name.equals(c.bn)) sp = c;
+                for (CharType c : CharType.values())
+                    if (name.equals(displayName(c)) || name.equals(c.bn)) sp = c;
                 if (sp != null) text = s.substring(colon + 1).trim();
             }
             if (sp == null) {
                 for (CharType c : CharType.values()) {
-                    if (s.startsWith(c.bn + " বলল") || s.startsWith(c.bn + " বললেন")) {
+                    if (s.startsWith(displayName(c) + " বলল") || s.startsWith(displayName(c) + " বললেন")
+                            || s.startsWith(c.bn + " বলল") || s.startsWith(c.bn + " বললেন")) {
                         sp = c;
                         int comma = s.indexOf(',');
                         if (comma > 0) text = s.substring(comma + 1).trim();

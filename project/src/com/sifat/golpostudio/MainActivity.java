@@ -21,6 +21,7 @@ import java.util.List;
 
 public class MainActivity extends Activity {
     private EditText scriptBox;
+    private TextView charListLabel;
     private TextView status;
     private PreviewView preview;
     private int scene = 0;
@@ -35,15 +36,17 @@ public class MainActivity extends Activity {
     private long playStart; private boolean playing = false;
     private List<Model.Line> curLines; private float[] curDurs; private float curTotal;
 
-    private static final String SAMPLE =
-        "দাদু: রাফি, আজ পুকুরপাড়ে যাবি নাকি?\n" +
-        "রাফি: হ্যাঁ দাদু, মাছ ধরতে যাব!\n" +
-        "মা: আগে পড়া শেষ কর, তারপর যাস।\n" +
-        "রাফি: ঠিক আছে মা, এখনই পড়তে বসছি।\n" +
-        "দাদু: এই তো আমার লক্ষ্মী নাতি!";
+    private static String sampleScript() {
+        return Model.displayName(Model.CharType.DADU) + ": রাফি, আজ পুকুরপাড়ে যাবি নাকি?\n" +
+        Model.displayName(Model.CharType.RAFI) + ": হ্যাঁ দাদু, মাছ ধরতে যাব!\n" +
+        Model.displayName(Model.CharType.MA) + ": আগে পড়া শেষ কর, তারপর যাস।\n" +
+        Model.displayName(Model.CharType.RAFI) + ": ঠিক আছে মা, এখনই পড়তে বসছি।\n" +
+        Model.displayName(Model.CharType.DADU) + ": এই তো আমার লক্ষ্মী নাতি!";
+    }
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
+        loadCustomNames();
         ScrollView scroll = new ScrollView(this);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -60,9 +63,12 @@ public class MainActivity extends Activity {
         root.addView(updRow);
 
         root.addView(tv("\n📝 Script (প্রতি লাইনে: নাম: সংলাপ)", 16, 0xFFFFFFFF, true));
-        root.addView(tv("Character: রাফি • রিয়া • দাদু • মা • কৃষক • ডাক্তার", 13, 0xFFA5D6A7, false));
+        charListLabel = tv("", 13, 0xFFA5D6A7, false);
+        root.addView(charListLabel);
+        refreshCharLabel();
+        root.addView(btn("✏️ Character-এর নাম বদলাও", v -> showRenameDialog()));
         scriptBox = new EditText(this);
-        scriptBox.setText(SAMPLE);
+        scriptBox.setText(sampleScript());
         scriptBox.setTextColor(0xFFFFFFFF);
         scriptBox.setHintTextColor(0xFF9E9E9E);
         scriptBox.setBackgroundColor(0xFF1B3A2A);
@@ -109,10 +115,110 @@ public class MainActivity extends Activity {
         checkForUpdate(false); // auto-update check on launch (silent unless newer)
     }
 
+    // ---- character name change (v0.3): anyone can rename any character ----
+    private void loadCustomNames() {
+        SharedPreferences sp = getSharedPreferences("golpo_names", MODE_PRIVATE);
+        for (Model.CharType c : Model.CharType.values())
+            Model.setCustomName(c, sp.getString(c.name(), null));
+    }
+    private void saveCustomNames() {
+        SharedPreferences.Editor e = getSharedPreferences("golpo_names", MODE_PRIVATE).edit();
+        for (Model.CharType c : Model.CharType.values()) {
+            String n = Model.customNames[c.ordinal()];
+            if (n == null) e.remove(c.name()); else e.putString(c.name(), n);
+        }
+        e.apply();
+    }
+    private void refreshCharLabel() {
+        StringBuilder sb = new StringBuilder("Character: ");
+        Model.CharType[] all = Model.CharType.values();
+        for (int i = 0; i < all.length; i++) {
+            if (i > 0) sb.append(" • ");
+            sb.append(Model.displayName(all[i]));
+        }
+        charListLabel.setText(sb.toString());
+    }
+    /** Rewrite line-start speaker tags in the script from old names to new names. */
+    private void rewriteScriptNames(String[] oldNames) {
+        String[] lines = scriptBox.getText().toString().split("\n", -1);
+        Model.CharType[] all = Model.CharType.values();
+        for (int i = 0; i < lines.length; i++) {
+            String t = lines[i].trim();
+            for (int k = 0; k < all.length; k++) {
+                String oldN = oldNames[k], newN = Model.displayName(all[k]);
+                if (oldN.equals(newN)) continue;
+                if (t.startsWith(oldN + ":") || t.startsWith(oldN + "ঃ"))
+                    lines[i] = newN + t.substring(oldN.length());
+                else if (t.startsWith(oldN + " বলল"))
+                    lines[i] = newN + t.substring(oldN.length());
+            }
+        }
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < lines.length; i++) { if (i > 0) sb.append("\n"); sb.append(lines[i]); }
+        scriptBox.setText(sb.toString());
+    }
+    private void applyNames(String[] oldNames, String msg) {
+        saveCustomNames();
+        rewriteScriptNames(oldNames);
+        refreshCharLabel();
+        updatePreview(0);
+        setStatus(msg);
+    }
+    private void showRenameDialog() {
+        Model.CharType[] all = Model.CharType.values();
+        ScrollView sv = new ScrollView(this);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(20), dp(8), dp(20), dp(8));
+        sv.addView(box);
+        box.addView(tv("যে কারো নাম বদলাতে পারো। খালি রাখলে আগের নামই থাকবে। Script-এ নতুন নাম লিখলেই হবে, caption-এও নতুন নাম দেখাবে।",
+                14, 0xFF333333, false));
+        EditText[] fields = new EditText[all.length];
+        for (int i = 0; i < all.length; i++) {
+            box.addView(tv("\n" + all[i].bn + " →", 15, 0xFF10231B, true));
+            fields[i] = new EditText(this);
+            fields[i].setText(Model.displayName(all[i]));
+            fields[i].setHint(all[i].bn);
+            fields[i].setSingleLine(true);
+            box.addView(fields[i]);
+        }
+        new AlertDialog.Builder(this)
+            .setTitle("✏️ Character-এর নাম বদলাও")
+            .setView(sv)
+            .setPositiveButton("💾 Save", (d, w) -> {
+                String[] oldNames = new String[all.length];
+                String[] wanted = new String[all.length];
+                for (int i = 0; i < all.length; i++) {
+                    oldNames[i] = Model.displayName(all[i]);
+                    String v = fields[i].getText().toString().trim();
+                    wanted[i] = v.isEmpty() ? all[i].bn : v;
+                }
+                for (int i = 0; i < all.length; i++)
+                    for (int j = i + 1; j < all.length; j++)
+                        if (wanted[i].equals(wanted[j])) {
+                            setStatus("❌ দুই character-এর একই নাম (\"" + wanted[i]
+                                    + "\") হবে না — আলাদা নাম দাও।");
+                            return;
+                        }
+                for (int i = 0; i < all.length; i++) Model.setCustomName(all[i], wanted[i]);
+                applyNames(oldNames, "✅ নাম save হয়েছে! Script আর caption-এ নতুন নামই চলবে।");
+            })
+            .setNeutralButton("↩️ সব আগের নাম", (d, w) -> {
+                String[] oldNames = new String[all.length];
+                for (int i = 0; i < all.length; i++) {
+                    oldNames[i] = Model.displayName(all[i]);
+                    Model.setCustomName(all[i], null);
+                }
+                applyNames(oldNames, "↩️ সব character-এর নাম আগেরটায় ফিরে গেছে।");
+            })
+            .setNegativeButton("বাতিল", null)
+            .show();
+    }
+
     // ---- auto-update (GitHub Sifat990/golpo-studio) ----
     private String currentVersion() {
         try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionName; }
-        catch (Exception e) { return "0.2"; }
+        catch (Exception e) { return "0.3"; }
     }
     private void checkForUpdate(final boolean manual) {
         if (manual) setStatus("🔄 আপডেট চেক হচ্ছে…");

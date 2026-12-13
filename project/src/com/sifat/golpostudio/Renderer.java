@@ -802,11 +802,14 @@ public class Renderer {
         p.setStyle(Paint.Style.FILL); p.setColor(0xE6111111);
         c.drawRoundRect(28, 1052, 692, 1246, 26, 26, p);
         c.drawRoundRect(28, 1052, 692, 1246, 26, 26, stroke(0x55FFD54F, 3));
-        p.setColor(line.speaker.color);
-        c.drawRoundRect(52, 1072, 52 + 34 + line.speaker.bn.length() * 30, 1120, 24, 24, p);
-        tp.setColor(0xFFFFFFFF); tp.setTextSize(32); tp.setTypeface(Typeface.DEFAULT_BOLD);
+        String speakerName = Model.displayName(line.speaker); // custom name if renamed
+        tp.setTextSize(32); tp.setTypeface(Typeface.DEFAULT_BOLD);
         tp.setTextAlign(Paint.Align.LEFT);
-        c.drawText(line.speaker.bn, 72, 1108, tp);
+        float chipW = Math.min(600f, tp.measureText(speakerName) + 44f);
+        p.setColor(line.speaker.color);
+        c.drawRoundRect(52, 1072, 52 + chipW, 1120, 24, 24, p);
+        tp.setColor(0xFFFFFFFF);
+        c.drawText(speakerName, 72, 1108, tp);
         tp.setTextSize(40);
         String[] words = line.text.split("\\s+");
         int cur = Math.min(words.length - 1, (int) (prog * words.length));

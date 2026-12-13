@@ -93,6 +93,7 @@ public class MainActivity extends Activity {
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         loadCustomNames();
+        loadCustomCharacters();
         SharedPreferences prefs = getSharedPreferences("golpo_prefs", MODE_PRIVATE);
         format = prefs.getInt("format", 0);
         fontIdx = prefs.getInt("font", 0);
@@ -150,6 +151,13 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         rbLp.setMargins(0, dp(10), 0, dp(12));
         scriptCard.addView(renameBtn, rbLp);
+        Button creatorBtn = pillBtn("🎨  Character Creator — নিজের character বানাও", true);
+        creatorBtn.setOnClickListener(v ->
+            startActivityForResult(new Intent(this, CreatorActivity.class), 77));
+        LinearLayout.LayoutParams cbLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        cbLp.setMargins(0, 0, 0, dp(12));
+        scriptCard.addView(creatorBtn, cbLp);
         scriptBox = new EditText(this);
         scriptBox.setText(sampleScript());
         scriptBox.setTextColor(TXT);
@@ -346,6 +354,21 @@ public class MainActivity extends Activity {
         lp.height = dp(format == 1 ? 252 : 520);
         preview.setLayoutParams(lp);
     }
+    /** v1.0: custom + pack characters become script speakers by name. */
+    private void loadCustomCharacters() {
+        Model.customCharacters.clear();
+        CharacterStore store = new CharacterStore(this);
+        java.util.LinkedHashMap<String, CharacterConfig> map = new java.util.LinkedHashMap<>();
+        for (CharacterConfig c : CharacterStore.loadPresets(this)) map.put(c.id(), c);
+        for (CharacterConfig c : store.loadCustom()) map.put(c.id(), c);
+        Model.customCharacters.addAll(map.values());
+    }
+    @Override protected void onResume() {
+        super.onResume();
+        loadCustomCharacters();
+        refreshCharChips();
+        if (scriptBox != null) updatePreview(0);
+    }
     private void refreshCharChips() {
         if (charChips == null) return;
         charChips.removeAllViews();
@@ -361,6 +384,29 @@ public class MainActivity extends Activity {
             chip.setLayoutParams(lp);
             chip.setOnClickListener(v -> showRenameDialog());
             charChips.addView(chip);
+        }
+        // custom characters: tap chip inserts "নাম: " line into script
+        int shown = 0;
+        for (CharacterConfig cc : Model.customCharacters) {
+            if (cc.preset) continue;
+            TextView chip = tv("🎨 " + cc.name(), 14, 0xFFFFFFFF, true);
+            chip.setPadding(dp(14), dp(8), dp(14), dp(8));
+            GradientDrawable g = new GradientDrawable();
+            g.setColor(0xFF2FBF71); g.setCornerRadius(dp(20));
+            chip.setBackground(g);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.setMargins(dp(4), dp(2), dp(4), dp(2));
+            chip.setLayoutParams(lp);
+            chip.setOnClickListener(v -> {
+                String cur = scriptBox.getText().toString();
+                scriptBox.setText(cur + (cur.endsWith("\n") || cur.isEmpty() ? "" : "\n")
+                        + cc.name() + ": ");
+                scriptBox.setSelection(scriptBox.getText().length());
+                updatePreview(0);
+            });
+            charChips.addView(chip);
+            if (++shown >= 12) break;
         }
     }
     private void loadFont(int idx) {
@@ -631,6 +677,18 @@ public class MainActivity extends Activity {
     }
 
     @Override protected void onActivityResult(int req, int res, Intent data) {
+        if (req == 77) {
+            loadCustomCharacters(); refreshCharChips();
+            if (res == RESULT_OK && data != null && data.hasExtra("character_name")) {
+                String nm = data.getStringExtra("character_name");
+                String cur = scriptBox.getText().toString();
+                scriptBox.setText(cur + (cur.endsWith("\n") || cur.isEmpty() ? "" : "\n")
+                        + nm + ": তোমার সংলাপ লেখো।");
+                setStatus("🎨 " + nm + " script-এ যোগ হয়েছে — সংলাপ বদলে নাও।");
+            }
+            updatePreview(0);
+            return;
+        }
         super.onActivityResult(req, res, data);
         if (req == 42 && res == RESULT_OK && data != null && data.getData() != null) {
             new Thread(() -> {

@@ -45,12 +45,14 @@ public class Renderer {
         // speaking line still triggered the walk-in, so they vanished to the
         // edge and came in again.) Position is a pure function of t, so
         // preview scrubbing and export agree frame for frame.
-        java.util.List<Model.CharType> order = new java.util.ArrayList<>();
+        java.util.List<Model.Line> order = new java.util.ArrayList<>();
         java.util.List<Float> firstStart = new java.util.ArrayList<>();
         float lineStart = 0;
         for (int i = 0; i < lines.size(); i++) {
-            if (!order.contains(lines.get(i).speaker)) {
-                order.add(lines.get(i).speaker);
+            boolean seen=false;
+            for(Model.Line o:order) if(o.actorKey().equals(lines.get(i).actorKey())) seen=true;
+            if (!seen) {
+                order.add(lines.get(i));
                 firstStart.add(lineStart);
             }
             lineStart += durs[i];
@@ -59,7 +61,8 @@ public class Renderer {
         if (total > 2) cScale *= (total == 3 ? 0.85f : 0.72f);
         float[] home = new float[total];
         for (int sIdx = 0; sIdx < total; sIdx++) home[sIdx] = homeX(sIdx, total);
-        int sSlot = order.indexOf(line.speaker);
+        int sSlot = 0;
+        for(int i=0;i<order.size();i++) if(order.get(i).actorKey().equals(line.actorKey())) sSlot=i;
         // Non-speakers first (in slot order), speaker last / in front.
         for (int pass = 0; pass < 2; pass++) {
             for (int sIdx = 0; sIdx < total; sIdx++) {
@@ -92,8 +95,21 @@ public class Renderer {
                     }
                     look = target > home[sIdx] ? 1 : (target < home[sIdx] ? -1 : 0);
                 }
-                drawCharacter(cv, x, ground, cScale * (speaking ? 1f : 0.92f), order.get(sIdx),
-                        speaking ? mouth : 0f, bob, look, speaking, t);
+                if (order.get(sIdx).custom != null) {
+                    // v1.0 rigged Character Creator / pack character.
+                    // Story view is front/three-quarter; turnaround preview
+                    // stays in the Creator so scenes keep one identity.
+                    CharacterConfig cc = order.get(sIdx).custom.copy();
+                    if (cc.get("view").equals("Turnaround") || cc.get("view").equals("Back")
+                            || cc.get("view").equals("Side")) cc.set("view","Front");
+                    if (cc.get("pose").equals("Sleeping")) cc.set("pose","Idle");
+                    new CharacterRenderer().draw(cv, x, ground,
+                            cScale * (speaking ? 1.02f : 0.94f), cc,
+                            speaking ? mouth : 0f, t, speaking, look);
+                } else {
+                    drawCharacter(cv, x, ground, cScale * (speaking ? 1f : 0.92f), order.get(sIdx).speaker,
+                            speaking ? mouth : 0f, bob, look, speaking, t);
+                }
             }
         }
         drawCaption(cv, line, lt / Math.max(0.1f, durs[idx]));
@@ -1065,11 +1081,11 @@ public class Renderer {
         p.setStyle(Paint.Style.FILL); p.setColor(0xE6111111);
         c.drawRoundRect(capX, capY, capR, capY + capH, 26, 26, p);
         c.drawRoundRect(capX, capY, capR, capY + capH, 26, 26, stroke(0x55FFD54F, 3));
-        String speakerName = Model.displayName(line.speaker);
+        String speakerName = line.actorName();
         tp.setTypeface(fontBold != null ? fontBold : Typeface.DEFAULT_BOLD);
         tp.setTextSize(land ? 30 : 32); tp.setTextAlign(Paint.Align.LEFT);
         float chipW = Math.min(capR - capX - 48, tp.measureText(speakerName) + 44f);
-        p.setColor(line.speaker.color);
+        p.setColor(line.actorColor());
         c.drawRoundRect(capX + 24, capY + 18, capX + 24 + chipW, capY + (land ? 62 : 68), 22, 22, p);
         tp.setColor(0xFFFFFFFF);
         c.drawText(speakerName, capX + 46, capY + (land ? 52 : 56), tp);

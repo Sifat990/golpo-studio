@@ -29,9 +29,17 @@ public class Model {
                 || name.trim().equals(c.bn)) ? null : name.trim();
     }
 
+    /** v1.0 custom / pack characters usable in scripts by name. */
+    public static final java.util.List<CharacterConfig> customCharacters = new java.util.ArrayList<>();
+
     public static class Line {
         public CharType speaker; public String text;
+        public CharacterConfig custom; // non-null = Character Creator / pack character
         public Line(CharType s, String t) { speaker = s; text = t; }
+        public Line(CharacterConfig c, String t) { speaker = CharType.RAFI; custom = c; text = t; }
+        public String actorKey() { return custom != null ? "custom:" + custom.id() : "builtin:" + speaker.name(); }
+        public String actorName() { return custom != null ? custom.name() : displayName(speaker); }
+        public int actorColor() { return custom != null ? 0xFF2FBF71 : speaker.color; }
     }
 
     public static final String[] SCENES = {"গ্রাম", "ঘর", "পুকুরপাড়", "বাজার"};
@@ -57,13 +65,26 @@ public class Model {
         for (String raw : script.split("\n")) {
             String s = raw.trim();
             if (s.isEmpty()) continue;
-            CharType sp = null; String text = s;
+            CharType sp = null; String text = s; CharacterConfig customSp = null;
             int colon = Math.max(s.indexOf(':'), s.indexOf('ঃ'));
-            if (colon > 0 && colon < 26) {
+            if (colon > 0 && colon < 40) {
                 String name = s.substring(0, colon).trim();
-                for (CharType c : CharType.values())
-                    if (name.equals(displayName(c)) || name.equals(c.bn)) sp = c;
-                if (sp != null) text = s.substring(colon + 1).trim();
+                for (CharacterConfig cc : customCharacters)
+                    if (name.equals(cc.name())) customSp = cc;
+                if (customSp == null)
+                    for (CharType c : CharType.values())
+                        if (name.equals(displayName(c)) || name.equals(c.bn)) sp = c;
+                if (sp != null || customSp != null) text = s.substring(colon + 1).trim();
+            }
+            if (customSp == null) {
+                for (CharacterConfig cc : customCharacters) {
+                    if (s.startsWith(cc.name() + " বলল") || s.startsWith(cc.name() + " বললেন")) {
+                        customSp = cc;
+                        int comma = s.indexOf(',');
+                        if (comma > 0) text = s.substring(comma + 1).trim();
+                        break;
+                    }
+                }
             }
             if (sp == null) {
                 for (CharType c : CharType.values()) {
@@ -75,6 +96,10 @@ public class Model {
                         break;
                     }
                 }
+            }
+            if (customSp != null) {
+                if (!text.isEmpty()) out.add(new Line(customSp, text));
+                continue;
             }
             if (sp == null) sp = last;
             last = sp;

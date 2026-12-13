@@ -64,3 +64,17 @@ minSdk 24 / targetSdk 34, own keystore (`project/golpo.keystore`, passwords in `
   no thumbnail/SEO generator, no dialect script generator, one scene per video.
 - Line timing is proportional to text length across the voice track (not word-level forced alignment).
 - Not yet device-tested: install on the Redmi A4 5G and verify record/import/preview/export.
+
+## v1.0 — Advanced Character Creator
+- 10 sections: Basic Info, Body/Appearance, Clothing/Accessories, Expressions (13),
+  Poses (12), Views (Front/Side/Back/Three-quarter/Turnaround), Animation Settings,
+  Voice Settings (TTS preview, pitch/speed), Asset Management (PNG/SVG import as
+  accessory layer, favorite/duplicate/edit/delete/export pack), Library
+  (search + category/style/age/gender filters, favorites/recent/downloaded/custom).
+- 120 bundled pack presets (12 categories) from GolpoStudio_Character_Packs zip:
+  catalog + static SVG starter art bundled; animated character is a rigged
+  2D vector config (identity preserved across scenes), NOT the static SVG.
+- Custom characters speak in Story Editor scripts by name and render in
+  Preview + MP4 Export with lip-sync.
+- Storage: local JSON in app private files (Room unavailable in manual
+  no-AndroidX pipeline). No server.

@@ -35,6 +35,21 @@ public class Model {
     }
 
     public static final String[] SCENES = {"গ্রাম", "ঘর", "পুকুরপাড়", "বাজার"};
+    public static final String[] SCENE_ICONS = {"🌳", "🏠", "🦆", "🛒"};
+
+    /** v0.4 video formats: index 0 = 9:16 Reels, 1 = 16:9 YouTube. */
+    public static final String[] FORMATS = {"9:16 Reels", "16:9 YouTube"};
+    public static final int[][] FORMAT_SIZE = {{720, 1280}, {1280, 720}};
+
+    /** v0.4 bundled open Bengali fonts (all SIL OFL 1.1, licenses in assets/fonts).
+     *  {display name, regular asset, bold asset or null = synthesise bold} */
+    public static final String[][] FONTS = {
+        {"Hind Siliguri", "fonts/HindSiliguri-Regular.ttf", "fonts/HindSiliguri-Bold.ttf"},
+        {"Noto Sans Bengali", "fonts/NotoSansBengali.ttf", null},
+        {"Baloo Da 2", "fonts/BalooDa2.ttf", null},
+        {"Tiro Bangla", "fonts/TiroBangla-Regular.ttf", null},
+        {"Noto Serif Bengali", "fonts/NotoSerifBengali.ttf", null},
+    };
 
     public static List<Line> parse(String script) {
         List<Line> out = new ArrayList<>();

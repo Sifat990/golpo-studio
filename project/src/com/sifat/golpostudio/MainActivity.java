@@ -8,6 +8,7 @@ import android.app.PendingIntent;
 import android.content.pm.PackageInstaller;
 import android.content.pm.PackageManager;
 import android.graphics.*;
+import android.graphics.drawable.GradientDrawable;
 import android.media.*;
 import android.net.Uri;
 import android.os.*;
@@ -21,11 +22,17 @@ import java.util.List;
 
 public class MainActivity extends Activity {
     private EditText scriptBox;
-    private TextView charListLabel;
     private TextView status;
     private PreviewView preview;
     private int scene = 0;
+    private int format = 0; // 0 = 9:16, 1 = 16:9
+    private int fontIdx = 0;
+    private Typeface fontRegular, fontBold;
     private Button[] sceneBtns = new Button[4];
+    private Button[] formatBtns = new Button[2];
+    private Button[] fontBtns;
+    private LinearLayout charChips;
+    private TextView previewLabel;
     private AudioUtil.Pcm pcm;
     private File audioFile;
     private MediaRecorder recorder;
@@ -44,75 +51,342 @@ public class MainActivity extends Activity {
         Model.displayName(Model.CharType.DADU) + ": এই তো আমার লক্ষ্মী নাতি!";
     }
 
+    // ---- premium dark theme palette ----
+    private static final int BG = 0xFF0B1F16, CARD = 0xFF14301F, CARD2 = 0xFF1B3A2A;
+    private static final int GOLD = 0xFFFFC94D, GOLD2 = 0xFFFF8F3D, GREEN = 0xFF2FBF71;
+    private static final int TXT = 0xFFF4FBF2, SUB = 0xFFA9C7B2, LINE = 0xFF26503A;
+
+    private GradientDrawable grad(int[] cols, float rad) {
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR, cols);
+        g.setCornerRadius(dp((int) rad));
+        return g;
+    }
+    private GradientDrawable cardBg(boolean selected) {
+        GradientDrawable g = selected
+                ? grad(new int[]{0xFF1E6B3C, 0xFF144A2C}, 18)
+                : grad(new int[]{CARD2, CARD}, 18);
+        g.setStroke(dp(selected ? 2 : 1), selected ? GOLD : LINE);
+        return g;
+    }
+    private LinearLayout card() {
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        l.setPadding(dp(18), dp(16), dp(18), dp(18));
+        l.setBackground(cardBg(false));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(0, dp(8), 0, dp(8));
+        l.setLayoutParams(lp);
+        l.setElevation(dp(4));
+        return l;
+    }
+    private TextView sectionHead(String icon, String title, String sub) {
+        TextView t = tv(icon + "  " + title, 18, TXT, true);
+        return t;
+    }
+    private TextView sectionSub(String sub) {
+        TextView t = tv(sub, 13, SUB, false);
+        t.setPadding(0, dp(2), 0, dp(12));
+        return t;
+    }
+
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         loadCustomNames();
+        SharedPreferences prefs = getSharedPreferences("golpo_prefs", MODE_PRIVATE);
+        format = prefs.getInt("format", 0);
+        fontIdx = prefs.getInt("font", 0);
+        loadFont(fontIdx);
+
+        FrameLayout frame = new FrameLayout(this);
+        frame.setBackground(grad(new int[]{0xFF0E2A1B, BG, 0xFF07150D}, 0));
         ScrollView scroll = new ScrollView(this);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(36, 36, 36, 36);
-        root.setBackgroundColor(0xFF10231B);
+        root.setPadding(dp(18), dp(18), dp(18), dp(118)); // room for bottom bar
         scroll.addView(root);
+        frame.addView(scroll);
 
-        TextView title = tv("🎬 গল্প Studio", 30, 0xFFFFD54F, true);
-        root.addView(title);
-        root.addView(tv("Script লেখো, voice দাও, video বানাও — সব ফোনেই, server লাগবে না।", 15, 0xFFC8E6C9, false));
-        LinearLayout updRow = row();
-        updRow.addView(tv("Version " + currentVersion(), 13, 0xFFA5D6A7, false), weight());
-        updRow.addView(btn("🔄 আপডেট চেক", v -> checkForUpdate(true)), weight());
-        root.addView(updRow);
+        // ===== gradient header with logo =====
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setPadding(dp(20), dp(20), dp(20), dp(20));
+        header.setBackground(grad(new int[]{0xFF1E7A46, 0xFF0F4D2E, 0xFF0B3520}, 24));
+        header.setElevation(dp(8));
+        TextView logo = tv("🎬", 34, GOLD, true);
+        logo.setGravity(Gravity.CENTER);
+        GradientDrawable logoBg = grad(new int[]{0xFFFFD54F, GOLD2}, 18);
+        logo.setBackground(logoBg);
+        LinearLayout.LayoutParams logoLp = new LinearLayout.LayoutParams(dp(64), dp(64));
+        logoLp.setMargins(0, 0, dp(16), 0);
+        header.addView(logo, logoLp);
+        LinearLayout headTxt = new LinearLayout(this);
+        headTxt.setOrientation(LinearLayout.VERTICAL);
+        headTxt.addView(tv("গল্প Studio", 30, 0xFFFFFFFF, true));
+        headTxt.addView(tv("Script লেখো • Voice দাও • Cartoon video বানাও", 13, 0xFFCDEBD6, false));
+        headTxt.addView(tv("সব ফোনেই — server লাগবে না  •  v" + currentVersion(), 12, GOLD, true));
+        header.addView(headTxt, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        Button updBtn = pillBtn("🔄", false);
+        updBtn.setOnClickListener(v -> checkForUpdate(true));
+        header.addView(updBtn);
+        root.addView(header);
 
-        root.addView(tv("\n📝 Script (প্রতি লাইনে: নাম: সংলাপ)", 16, 0xFFFFFFFF, true));
-        charListLabel = tv("", 13, 0xFFA5D6A7, false);
-        root.addView(charListLabel);
-        refreshCharLabel();
-        root.addView(btn("✏️ Character-এর নাম বদলাও", v -> showRenameDialog()));
+        // ===== script card =====
+        LinearLayout scriptCard = card();
+        scriptCard.addView(sectionHead("📝", "গল্পের Script", ""));
+        scriptCard.addView(sectionSub("প্রতি লাইনে লেখো:  নাম: সংলাপ   (যেমন — রাফি: আমি যাব!)"));
+        charChips = new LinearLayout(this);
+        charChips.setOrientation(LinearLayout.HORIZONTAL);
+        HorizontalScrollView chipScroll = new HorizontalScrollView(this);
+        chipScroll.setHorizontalScrollBarEnabled(false);
+        chipScroll.addView(charChips);
+        scriptCard.addView(chipScroll);
+        refreshCharChips();
+        Button renameBtn = pillBtn("✏️  Character-এর নাম বদলাও", false);
+        renameBtn.setOnClickListener(v -> showRenameDialog());
+        LinearLayout.LayoutParams rbLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rbLp.setMargins(0, dp(10), 0, dp(12));
+        scriptCard.addView(renameBtn, rbLp);
         scriptBox = new EditText(this);
         scriptBox.setText(sampleScript());
-        scriptBox.setTextColor(0xFFFFFFFF);
-        scriptBox.setHintTextColor(0xFF9E9E9E);
-        scriptBox.setBackgroundColor(0xFF1B3A2A);
-        scriptBox.setPadding(24, 24, 24, 24);
+        scriptBox.setTextColor(TXT);
+        scriptBox.setHintTextColor(0xFF7FA38C);
+        scriptBox.setHint("এখানে তোমার গল্প লেখো…");
+        scriptBox.setTextSize(16);
+        scriptBox.setLineSpacing(0, 1.25f);
+        GradientDrawable scriptBg = grad(new int[]{0xFF0E2A1B, 0xFF0A2013}, 16);
+        scriptBg.setStroke(dp(1), LINE);
+        scriptBox.setBackground(scriptBg);
+        scriptBox.setPadding(dp(16), dp(14), dp(16), dp(14));
         scriptBox.setMinLines(5);
         scriptBox.setGravity(Gravity.TOP);
-        root.addView(scriptBox);
+        if (fontRegular != null) scriptBox.setTypeface(fontRegular);
+        scriptCard.addView(scriptBox);
+        root.addView(scriptCard);
 
-        root.addView(tv("\n🏞 Scene বাছো", 16, 0xFFFFFFFF, true));
-        LinearLayout sceneRow = row();
-        for (int i = 0; i < 4; i++) {
-            final int idx = i;
-            sceneBtns[i] = btn(Model.SCENES[i], v -> { scene = idx; refreshSceneBtns(); updatePreview(0); });
-            sceneRow.addView(sceneBtns[i], weight());
+        // ===== scene picker card =====
+        LinearLayout sceneCard = card();
+        sceneCard.addView(sectionHead("🏞", "Scene বাছো", ""));
+        sceneCard.addView(sectionSub("গল্পটা কোথায় হবে?"));
+        for (int r = 0; r < 2; r++) {
+            LinearLayout rowL = row();
+            for (int i = r * 2; i < r * 2 + 2; i++) {
+                final int idx = i;
+                sceneBtns[i] = pickerBtn(Model.SCENE_ICONS[i] + "\n" + Model.SCENES[i]);
+                sceneBtns[i].setOnClickListener(v -> { scene = idx; refreshPickers(); updatePreview(0); });
+                rowL.addView(sceneBtns[i], weight());
+            }
+            sceneCard.addView(rowL);
         }
-        root.addView(sceneRow);
-        refreshSceneBtns();
+        root.addView(sceneCard);
 
-        root.addView(tv("\n🎙 Voice (না দিলেও video হবে)", 16, 0xFFFFFFFF, true));
+        // ===== format picker card =====
+        LinearLayout fmtCard = card();
+        fmtCard.addView(sectionHead("📐", "Video Format", ""));
+        fmtCard.addView(sectionSub("Reels/Shorts-এর জন্য 9:16, YouTube-এর জন্য 16:9"));
+        LinearLayout fmtRow = row();
+        formatBtns[0] = pickerBtn("📱\n9:16  Reels\n720 × 1280");
+        formatBtns[1] = pickerBtn("🖥\n16:9  YouTube\n1280 × 720");
+        for (int i = 0; i < 2; i++) {
+            final int idx = i;
+            formatBtns[i].setOnClickListener(v -> {
+                format = idx;
+                getSharedPreferences("golpo_prefs", MODE_PRIVATE).edit().putInt("format", idx).apply();
+                refreshPickers(); resizePreview(); updatePreview(0);
+                setStatus(idx == 1 ? "🖥 16:9 YouTube format — 1280×720 video হবে।"
+                        : "📱 9:16 Reels format — 720×1280 video হবে।");
+            });
+            fmtRow.addView(formatBtns[i], weight());
+        }
+        fmtCard.addView(fmtRow);
+        root.addView(fmtCard);
+
+        // ===== font picker card =====
+        LinearLayout fontCard = card();
+        fontCard.addView(sectionHead("🔤", "বাংলা Font Style", ""));
+        fontCard.addView(sectionSub("Caption আর app-এর লেখা এই font-এ হবে"));
+        HorizontalScrollView fontScroll = new HorizontalScrollView(this);
+        fontScroll.setHorizontalScrollBarEnabled(false);
+        LinearLayout fontRow = new LinearLayout(this);
+        fontRow.setOrientation(LinearLayout.HORIZONTAL);
+        fontBtns = new Button[Model.FONTS.length];
+        for (int i = 0; i < Model.FONTS.length; i++) {
+            final int idx = i;
+            fontBtns[i] = pickerBtn("অ আ ক\n" + Model.FONTS[i][0]);
+            try {
+                Typeface tf = Typeface.createFromAsset(getAssets(), Model.FONTS[i][1]);
+                fontBtns[i].setTypeface(tf);
+            } catch (Exception ignored) {}
+            fontBtns[i].setOnClickListener(v -> {
+                fontIdx = idx; loadFont(idx);
+                getSharedPreferences("golpo_prefs", MODE_PRIVATE).edit().putInt("font", idx).apply();
+                applyUiFont(root);
+                refreshPickers(); updatePreview(0);
+                setStatus("🔤 Font: " + Model.FONTS[idx][0] + " — caption-এ এই style-ই আসবে।");
+            });
+            LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(dp(132), dp(84));
+            flp.setMargins(dp(4), dp(4), dp(4), dp(4));
+            fontRow.addView(fontBtns[i], flp);
+        }
+        fontScroll.addView(fontRow);
+        fontCard.addView(fontScroll);
+        root.addView(fontCard);
+
+        // ===== voice card =====
+        LinearLayout voiceCard = card();
+        voiceCard.addView(sectionHead("🎙", "Voice দাও", ""));
+        voiceCard.addView(sectionSub("নিজের গলা record করো অথবা audio file দাও — না দিলেও video হবে"));
         LinearLayout voiceRow = row();
-        Button recBtn = btn("🎙 Record", null);
+        Button recBtn = pillBtn("🎙  Record", true);
         recBtn.setOnClickListener(v -> toggleRecord(recBtn));
         voiceRow.addView(recBtn, weight());
-        voiceRow.addView(btn("📂 Audio Import", v -> importAudio()), weight());
-        root.addView(voiceRow);
+        Button impBtn = pillBtn("📂  Audio Import", false);
+        impBtn.setOnClickListener(v -> importAudio());
+        voiceRow.addView(impBtn, weight());
+        voiceCard.addView(voiceRow);
+        root.addView(voiceCard);
 
+        // ===== preview card =====
+        LinearLayout prevCard = card();
+        LinearLayout prevHead = row();
+        prevHead.setGravity(Gravity.CENTER_VERTICAL);
+        prevHead.addView(sectionHead("👀", "Preview", ""),
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        previewLabel = tv("", 13, GOLD, true);
+        prevHead.addView(previewLabel);
+        prevCard.addView(prevHead);
         preview = new PreviewView(this);
+        preview.setBackground(grad(new int[]{0xFF000000, 0xFF101010}, 18));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(520));
-        lp.topMargin = dp(16);
-        root.addView(preview, lp);
-
-        LinearLayout playRow = row();
-        playRow.addView(btn("▶ Preview", v -> togglePlay()), weight());
-        playRow.addView(btn("🎞 MP4 Export", v -> exportVideo()), weight());
-        root.addView(playRow);
+        lp.topMargin = dp(12);
+        prevCard.addView(preview, lp);
+        root.addView(prevCard);
 
         status = tv("", 15, 0xFFFFECB3, false);
-        status.setPadding(0, dp(12), 0, dp(30));
+        status.setPadding(dp(6), dp(10), dp(6), dp(10));
         root.addView(status);
-        setContentView(scroll);
+
+        // ===== sticky bottom action bar =====
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setPadding(dp(16), dp(12), dp(16), dp(16));
+        bar.setBackground(grad(new int[]{0xF2143020, 0xF20B1F16}, 0));
+        bar.setElevation(dp(16));
+        Button playBtn = pillBtn("▶  Preview", false);
+        playBtn.setOnClickListener(v -> togglePlay());
+        bar.addView(playBtn, weight());
+        Button expBtn = pillBtn("🎞  MP4 Export", true);
+        expBtn.setOnClickListener(v -> exportVideo());
+        bar.addView(expBtn, weight());
+        FrameLayout.LayoutParams barLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        barLp.gravity = Gravity.BOTTOM;
+        frame.addView(bar, barLp);
+
+        setContentView(frame);
+        applyUiFont(root);
+        refreshPickers();
+        resizePreview();
         prepare();
         updatePreview(0);
         checkForUpdate(false); // auto-update check on launch (silent unless newer)
+    }
+
+    private Button pillBtn(String text, boolean primary) {
+        Button b = new Button(this);
+        b.setText(text);
+        b.setTextSize(16);
+        b.setAllCaps(false);
+        b.setPadding(dp(18), dp(12), dp(18), dp(12));
+        if (primary) {
+            b.setTextColor(0xFF231300);
+            b.setBackground(grad(new int[]{0xFFFFD54F, GOLD2}, 28));
+        } else {
+            b.setTextColor(TXT);
+            GradientDrawable g = grad(new int[]{0xFF245C3C, 0xFF17402A}, 28);
+            g.setStroke(dp(1), LINE);
+            b.setBackground(g);
+        }
+        b.setElevation(dp(3));
+        return b;
+    }
+    private Button pickerBtn(String text) {
+        Button b = new Button(this);
+        b.setText(text);
+        b.setTextSize(16);
+        b.setAllCaps(false);
+        b.setLineSpacing(0, 1.15f);
+        b.setPadding(dp(10), dp(14), dp(10), dp(14));
+        b.setMinHeight(dp(84));
+        return b;
+    }
+    private void refreshPickers() {
+        for (int i = 0; i < 4; i++) {
+            sceneBtns[i].setBackground(cardBg(i == scene));
+            sceneBtns[i].setTextColor(i == scene ? 0xFFFFFFFF : SUB);
+        }
+        for (int i = 0; i < 2; i++) {
+            formatBtns[i].setBackground(cardBg(i == format));
+            formatBtns[i].setTextColor(i == format ? 0xFFFFFFFF : SUB);
+        }
+        if (fontBtns != null) for (int i = 0; i < fontBtns.length; i++) {
+            fontBtns[i].setBackground(cardBg(i == fontIdx));
+            fontBtns[i].setTextColor(i == fontIdx ? 0xFFFFFFFF : SUB);
+        }
+        if (previewLabel != null)
+            previewLabel.setText(format == 1 ? "16:9 • 1280×720" : "9:16 • 720×1280");
+    }
+    private void resizePreview() {
+        if (preview == null) return;
+        LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) preview.getLayoutParams();
+        lp.height = dp(format == 1 ? 252 : 520);
+        preview.setLayoutParams(lp);
+    }
+    private void refreshCharChips() {
+        if (charChips == null) return;
+        charChips.removeAllViews();
+        for (Model.CharType c : Model.CharType.values()) {
+            TextView chip = tv("● " + Model.displayName(c), 14, 0xFFFFFFFF, true);
+            chip.setPadding(dp(14), dp(8), dp(14), dp(8));
+            GradientDrawable g = new GradientDrawable();
+            g.setColor(c.color); g.setCornerRadius(dp(20));
+            chip.setBackground(g);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.setMargins(dp(4), dp(2), dp(4), dp(2));
+            chip.setLayoutParams(lp);
+            chip.setOnClickListener(v -> showRenameDialog());
+            charChips.addView(chip);
+        }
+    }
+    private void loadFont(int idx) {
+        try {
+            fontRegular = Typeface.createFromAsset(getAssets(), Model.FONTS[idx][1]);
+            fontBold = Model.FONTS[idx][2] != null
+                    ? Typeface.createFromAsset(getAssets(), Model.FONTS[idx][2])
+                    : Typeface.create(fontRegular, Typeface.BOLD);
+        } catch (Exception e) { fontRegular = null; fontBold = null; }
+    }
+    private void applyUiFont(View v) {
+        if (fontRegular == null) return;
+        if (v instanceof TextView && !(v instanceof Button)) {
+            TextView t = (TextView) v;
+            boolean bold = t.getTypeface() != null && t.getTypeface().isBold();
+            t.setTypeface(bold && fontBold != null ? fontBold : fontRegular);
+        } else if (v instanceof Button) {
+            // keep font-picker chips in their own preview font
+            boolean isFontChip = false;
+            if (fontBtns != null) for (Button fb : fontBtns) if (fb == v) isFontChip = true;
+            if (!isFontChip && fontBold != null) ((Button) v).setTypeface(fontBold);
+        }
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) applyUiFont(g.getChildAt(i));
+        }
     }
 
     // ---- character name change (v0.3): anyone can rename any character ----
@@ -129,15 +403,7 @@ public class MainActivity extends Activity {
         }
         e.apply();
     }
-    private void refreshCharLabel() {
-        StringBuilder sb = new StringBuilder("Character: ");
-        Model.CharType[] all = Model.CharType.values();
-        for (int i = 0; i < all.length; i++) {
-            if (i > 0) sb.append(" • ");
-            sb.append(Model.displayName(all[i]));
-        }
-        charListLabel.setText(sb.toString());
-    }
+    private void refreshCharLabel() { refreshCharChips(); }
     /** Rewrite line-start speaker tags in the script from old names to new names. */
     private void rewriteScriptNames(String[] oldNames) {
         String[] lines = scriptBox.getText().toString().split("\n", -1);
@@ -218,7 +484,7 @@ public class MainActivity extends Activity {
     // ---- auto-update (GitHub Sifat990/golpo-studio) ----
     private String currentVersion() {
         try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionName; }
-        catch (Exception e) { return "0.3"; }
+        catch (Exception e) { return "0.4"; }
     }
     private void checkForUpdate(final boolean manual) {
         if (manual) setStatus("🔄 আপডেট চেক হচ্ছে…");
@@ -312,16 +578,11 @@ public class MainActivity extends Activity {
         return t;
     }
     private Button btn(String s, View.OnClickListener l) {
-        Button b = new Button(this);
-        b.setText(s); b.setTextColor(0xFF10231B);
-        b.setBackgroundColor(0xFFFFD54F);
+        Button b = pillBtn(s, false);
         if (l != null) b.setOnClickListener(l);
         return b;
     }
-    private void refreshSceneBtns() {
-        for (int i = 0; i < 4; i++)
-            sceneBtns[i].setBackgroundColor(i == scene ? 0xFF66BB6A : 0xFFFFD54F);
-    }
+    private void refreshSceneBtns() { refreshPickers(); }
     private void setStatus(String s) { handler.post(() -> status.setText(s)); }
 
     private void prepare() {
@@ -331,7 +592,7 @@ public class MainActivity extends Activity {
     }
     private void updatePreview(float t) {
         prepare();
-        preview.setState(curLines, curDurs, t, pcm != null ? pcm.envelope : null, scene);
+        preview.setState(curLines, curDurs, t, pcm != null ? pcm.envelope : null, scene, fontRegular, fontBold);
     }
 
     // ---- record / import ----
@@ -428,7 +689,7 @@ public class MainActivity extends Activity {
             float t = player != null ? player.getCurrentPosition() / 1000f
                     : (System.currentTimeMillis() - playStart) / 1000f;
             if (t >= curTotal) { stopPlay(); return; }
-            preview.setState(curLines, curDurs, t, pcm != null ? pcm.envelope : null, scene);
+            preview.setState(curLines, curDurs, t, pcm != null ? pcm.envelope : null, scene, fontRegular, fontBold);
             handler.postDelayed(this, 33);
         }
     };
@@ -441,16 +702,18 @@ public class MainActivity extends Activity {
         final List<Model.Line> lines = curLines;
         final float[] durs = curDurs; final float total = curTotal;
         final int sc = scene; final AudioUtil.Pcm p = pcm;
+        final int fmt = format; final Typeface fr = fontRegular, fb = fontBold;
         new Thread(() -> {
             try {
                 File dir = getExternalFilesDir(Environment.DIRECTORY_MOVIES);
                 if (dir == null) dir = getCacheDir();
                 dir.mkdirs();
                 File out = Exporter.export(dir, lines, durs, total,
-                        p != null ? p.envelope : null, sc, p,
+                        p != null ? p.envelope : null, sc, p, fmt, fr, fb,
                         (pct, msg) -> setStatus("🎞 " + msg));
                 String where = publishToGallery(out);
-                setStatus("✅ Video ready! Gallery-র Movies/GolpoStudio-তে পাবে।\n" + where);
+                setStatus("✅ Video ready (" + (fmt == 1 ? "16:9, 1280×720" : "9:16, 720×1280")
+                        + ")! Gallery-র Movies/GolpoStudio-তে পাবে।\n" + where);
             } catch (Exception e) {
                 setStatus("❌ Export হলো না: " + e.getMessage());
             }
@@ -505,9 +768,11 @@ public class MainActivity extends Activity {
         private final Renderer renderer = new Renderer();
         private List<Model.Line> lines; private float[] durs; private float t;
         private float[] env; private int scene;
-        PreviewView(Context c) { super(c); setBackgroundColor(0xFF000000); }
-        void setState(List<Model.Line> l, float[] d, float t, float[] e, int s) {
-            lines = l; durs = d; this.t = t; env = e; scene = s; invalidate();
+        PreviewView(Context c) { super(c); }
+        void setState(List<Model.Line> l, float[] d, float t, float[] e, int s,
+                      Typeface fr, Typeface fb) {
+            lines = l; durs = d; this.t = t; env = e; scene = s;
+            renderer.fontRegular = fr; renderer.fontBold = fb; invalidate();
         }
         @Override protected void onDraw(Canvas cv) {
             super.onDraw(cv);

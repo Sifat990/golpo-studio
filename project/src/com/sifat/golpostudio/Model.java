@@ -1,0 +1,72 @@
+package com.sifat.golpostudio;
+
+import java.util.ArrayList;
+import java.util.List;
+
+public class Model {
+    public enum CharType {
+        RAFI("রাফি", 0xFF0E9594),
+        RIYA("রিয়া", 0xFFE5487C),
+        DADU("দাদু", 0xFF8A6D3B),
+        MA("মা", 0xFFB03A8C),
+        KRISHAK("কৃষক", 0xFF4C9A2A),
+        DAKTAR("ডাক্তার", 0xFF2B6CB0);
+        public final String bn; public final int color;
+        CharType(String bn, int color) { this.bn = bn; this.color = color; }
+    }
+
+    public static class Line {
+        public CharType speaker; public String text;
+        public Line(CharType s, String t) { speaker = s; text = t; }
+    }
+
+    public static final String[] SCENES = {"গ্রাম", "ঘর", "পুকুরপাড়", "বাজার"};
+
+    public static List<Line> parse(String script) {
+        List<Line> out = new ArrayList<>();
+        CharType last = CharType.RAFI;
+        for (String raw : script.split("\n")) {
+            String s = raw.trim();
+            if (s.isEmpty()) continue;
+            CharType sp = null; String text = s;
+            int colon = Math.max(s.indexOf(':'), s.indexOf('ঃ'));
+            if (colon > 0 && colon < 14) {
+                String name = s.substring(0, colon).trim();
+                for (CharType c : CharType.values()) if (name.equals(c.bn)) sp = c;
+                if (sp != null) text = s.substring(colon + 1).trim();
+            }
+            if (sp == null) {
+                for (CharType c : CharType.values()) {
+                    if (s.startsWith(c.bn + " বলল") || s.startsWith(c.bn + " বললেন")) {
+                        sp = c;
+                        int comma = s.indexOf(',');
+                        if (comma > 0) text = s.substring(comma + 1).trim();
+                        break;
+                    }
+                }
+            }
+            if (sp == null) sp = last;
+            last = sp;
+            if (!text.isEmpty()) out.add(new Line(sp, text));
+        }
+        if (out.isEmpty()) out.add(new Line(CharType.RAFI, "গল্প শুরু হোক।"));
+        return out;
+    }
+
+    /** Line durations: proportional to text length, scaled to total (audio) or estimated. */
+    public static float[] durations(List<Line> lines, float totalSec) {
+        float[] d = new float[lines.size()];
+        float sum = 0;
+        for (int i = 0; i < lines.size(); i++) {
+            d[i] = Math.max(1.6f, lines.get(i).text.length() * 0.085f);
+            sum += d[i];
+        }
+        if (totalSec > 0 && sum > 0) {
+            float k = totalSec / sum;
+            for (int i = 0; i < d.length; i++) d[i] *= k;
+        }
+        return d;
+    }
+
+    public static float total(float[] d) { float s = 0; for (float v : d) s += v; return s; }
+}

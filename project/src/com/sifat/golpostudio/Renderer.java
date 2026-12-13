@@ -3,19 +3,26 @@ package com.sifat.golpostudio;
 import android.graphics.*;
 import java.util.List;
 
-/** All-original vector scenes + characters, drawn on Canvas. Logical size 720x1280.
- *  v0.2: shaded, outlined, detailed characters + richer scenes. */
+/** All-original vector scenes + characters, drawn on Canvas.
+ *  v0.4: 9:16 (720x1280) AND 16:9 (1280x720) layouts, high-quality layered
+ *  scenes (depth, atmospheric light, detailed trees), selectable Bengali font. */
 public class Renderer {
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint tp = new Paint(Paint.ANTI_ALIAS_FLAG);
     private static final int OUT = 0x55331F14; // soft warm outline
+    public Typeface fontRegular, fontBold; // selected Bengali font (v0.4)
+    private float LW = 720, LH = 1280;     // logical canvas size
+    private boolean land = false;
 
     public void draw(Canvas cv, int W, int H, List<Model.Line> lines, float[] durs,
                      float t, float[] envelope, int scene) {
-        float s = Math.min(W / 720f, H / 1280f);
+        land = W > H;
+        LW = land ? 1280 : 720; LH = land ? 720 : 1280;
+        float s = Math.min(W / LW, H / LH);
         cv.save();
-        cv.translate((W - 720 * s) / 2f, (H - 1280 * s) / 2f);
+        cv.translate((W - LW * s) / 2f, (H - LH * s) / 2f);
         cv.scale(s, s);
+        cv.clipRect(0, 0, LW, LH);
         drawScene(cv, scene, t);
         float acc = 0; int idx = lines.size() - 1; float lt = 0;
         for (int i = 0; i < lines.size(); i++) {
@@ -26,33 +33,38 @@ public class Renderer {
         Model.CharType listener = null;
         for (Model.Line l : lines) if (l.speaker != line.speaker) { listener = l.speaker; break; }
         float mouth = mouthAt(t, envelope, lt, durs[idx]);
-        float ground = 1010f;
+        float ground = land ? 612 : 1010;
+        float cScale = land ? 0.80f : 1.0f;
         java.util.List<Model.CharType> order = new java.util.ArrayList<>();
         for (Model.Line l : lines) if (!order.contains(l.speaker)) order.add(l.speaker);
         int sSlot = order.indexOf(line.speaker);
-        float sHome = listener == null ? 360 : (sSlot == 0 ? 240 : 500);
+        float slotL = land ? 430 : 240, slotR = land ? 850 : 500;
+        float sHome = listener == null ? LW / 2 : (sSlot == 0 ? slotL : slotR);
         boolean firstTime = true;
         for (int i = 0; i < idx; i++) if (lines.get(i).speaker == line.speaker) firstTime = false;
         float walk = firstTime ? Math.min(1f, lt / 0.7f) : 1f;
         float ease = 1 - (1 - walk) * (1 - walk);
-        float from = sSlot == 0 ? -150 : 870;
+        float from = sSlot == 0 ? -170 : LW + 170;
         float sx = from + ease * (sHome - from);
-        float bob = (float) Math.abs(Math.sin(t * (walk < 1 ? 10 : 2.2))) * (walk < 1 ? 10 : 4);
+        float bob = (float) Math.abs(Math.sin(t * (walk < 1 ? 10 : 2.2))) * (walk < 1 ? 10 : 4) * cScale;
         if (listener != null) {
             int lSlot = order.indexOf(listener);
-            float lbob = (float) Math.abs(Math.sin(t * 1.8 + 1)) * 3;
-            drawCharacter(cv, lSlot == 0 ? 240 : 500, ground, 0.92f, listener, 0f, lbob,
+            float lbob = (float) Math.abs(Math.sin(t * 1.8 + 1)) * 3 * cScale;
+            drawCharacter(cv, lSlot == 0 ? slotL : slotR, ground, cScale * 0.92f, listener, 0f, lbob,
                     sSlot == 0 ? -1 : 1, false, t);
         }
-        drawCharacter(cv, sx, ground, 1.0f, line.speaker, mouth, bob,
+        drawCharacter(cv, sx, ground, cScale, line.speaker, mouth, bob,
                 listener == null ? 0 : (sSlot == 0 ? 1 : -1), true, t);
         drawCaption(cv, line, lt / Math.max(0.1f, durs[idx]));
-        // title pill
+        // title pill (measured, centred)
+        tp.setTypeface(fontBold != null ? fontBold : Typeface.DEFAULT_BOLD);
+        tp.setTextSize(land ? 27 : 30); tp.setTextAlign(Paint.Align.CENTER);
+        String ttl = "🎬 গল্প Studio";
+        float tw = tp.measureText(ttl) + 52;
         p.setStyle(Paint.Style.FILL); p.setColor(0xAA10231B);
-        cv.drawRoundRect(268, 18, 452, 72, 27, 27, p);
-        tp.setColor(0xFFFFD54F); tp.setTextSize(30); tp.setTypeface(Typeface.DEFAULT_BOLD);
-        tp.setTextAlign(Paint.Align.CENTER);
-        cv.drawText("🎬 গল্প Studio", 360, 58, tp);
+        cv.drawRoundRect(LW / 2 - tw / 2, 16, LW / 2 + tw / 2, land ? 64 : 70, 26, 26, p);
+        tp.setColor(0xFFFFD54F);
+        cv.drawText(ttl, LW / 2, land ? 51 : 57, tp);
         cv.restore();
     }
 
@@ -118,27 +130,91 @@ public class Renderer {
         c.drawArc(x - 22 * s, y - 10 * s - f, x, y + 10 * s - f, 200, 130, false, stroke(0xFF37474F, 3.5f));
         c.drawArc(x, y - 10 * s - f, x + 22 * s, y + 10 * s - f, 210, 130, false, stroke(0xFF37474F, 3.5f));
     }
+    /** High-quality tree: tapered trunk, branches, layered foliage
+     *  (dark base -> mid -> sunlit top), leaf speckles, fruit, vines. */
     private void tree(Canvas c, float x, float y, float s, float t) {
-        float sway = (float) Math.sin(t * 0.9 + x) * 3 * s;
-        // trunk with branches + bark lines
+        float sway = (float) Math.sin(t * 0.9 + x * 0.05) * 4 * s;
+        oval(c, x - 70 * s, y - 8 * s, x + 70 * s, y + 12 * s, 0x2A1B3A14); // ground shade
+        // roots + tapered trunk with bark shading
+        for (int i = -1; i <= 1; i++)
+            line(c, x + i * 6 * s, y - 26 * s, x + i * 30 * s, y + 2 * s, 0xFF4E2E17, 8 * s);
         Path tr = new Path();
-        tr.moveTo(x - 13 * s, y); tr.quadTo(x - 7 * s, y - 70 * s, x - 5 * s, y - 120 * s);
-        tr.lineTo(x + 6 * s, y - 120 * s); tr.quadTo(x + 9 * s, y - 60 * s, x + 15 * s, y); tr.close();
-        c.drawPath(tr, fill(0xFF6B4226));
-        line(c, x, y - 105 * s, x - 42 * s, y - 150 * s, 0xFF5D3A1F, 9 * s);
-        line(c, x + 2 * s, y - 110 * s, x + 46 * s, y - 155 * s, 0xFF5D3A1F, 9 * s);
-        line(c, x - 4 * s, y - 8 * s, x - 2 * s, y - 80 * s, 0xFF4E2E17, 3 * s);
-        // layered foliage
-        gradOval(c, x - 78 * s + sway, y - 240 * s, x + 78 * s + sway, y - 105 * s, 0xFF43A047, 0xFF1B5E20);
-        circ(c, x - 52 * s + sway, y - 150 * s, 46 * s, 0xFF388E3C);
-        circ(c, x + 52 * s + sway, y - 150 * s, 46 * s, 0xFF2E7D32);
-        circ(c, x - 26 * s + sway, y - 196 * s, 30 * s, 0xFF66BB6A);
-        circ(c, x + 30 * s + sway, y - 182 * s, 24 * s, 0xFF81C784);
-        for (int i = 0; i < 7; i++) { // fruit dots
-            float fx = x + sway + ((i * 37) % 110 - 55) * s, fy = y - (130 + (i * 29) % 80) * s;
-            circ(c, fx, fy, 6 * s, 0xFFFF7043); circ(c, fx - 2 * s, fy - 2 * s, 2 * s, 0xFFFFCCBC);
+        tr.moveTo(x - 16 * s, y); tr.quadTo(x - 9 * s, y - 80 * s, x - 6 * s, y - 132 * s);
+        tr.lineTo(x + 8 * s, y - 132 * s); tr.quadTo(x + 11 * s, y - 70 * s, x + 18 * s, y); tr.close();
+        p.setStyle(Paint.Style.FILL);
+        p.setShader(new LinearGradient(x - 16 * s, 0, x + 18 * s, 0, 0xFF8A5A33, 0xFF3E2412, Shader.TileMode.CLAMP));
+        c.drawPath(tr, p); p.setShader(null);
+        for (int i = 0; i < 4; i++)
+            line(c, x - 8 * s + i * 6 * s, y - 10 * s, x - 5 * s + i * 5 * s, y - 110 * s, 0x66402A12, 2.6f * s);
+        line(c, x, y - 112 * s, x - 54 * s, y - 168 * s, 0xFF5D3A1F, 10 * s);
+        line(c, x + 2 * s, y - 120 * s, x + 58 * s, y - 176 * s, 0xFF5D3A1F, 10 * s);
+        line(c, x, y - 128 * s, x - 14 * s, y - 196 * s, 0xFF4E2E17, 8 * s);
+        // layered foliage blobs: {dx,dy,r,shadeLevel}
+        float[][] blobs = {
+            {-58,-168,52,0},{58,-168,52,0},{0,-196,66,0},{-84,-140,40,0},{84,-140,40,0},
+            {-46,-196,50,1},{48,-200,50,1},{0,-232,58,1},{-78,-172,40,1},{78,-174,40,1},
+            {-30,-228,44,2},{34,-236,42,2},{2,-262,46,2},{-62,-206,34,2},{64,-210,32,2},
+            {-16,-256,30,3},{28,-262,26,3},{0,-284,28,3}};
+        int[] cols = {0xFF14532D, 0xFF1E6B34, 0xFF2E8B47, 0xFF57B25E};
+        for (float[] bl : blobs) {
+            float cx = x + sway * (0.4f + bl[3] * 0.25f) + bl[0] * s, cy = y + bl[1] * s, r = bl[2] * s;
+            gradOval(c, cx - r, cy - r * 0.88f, cx + r, cy + r * 0.88f,
+                    shade(cols[(int) bl[3]], 1.18f), shade(cols[(int) bl[3]], 0.78f));
+        }
+        // leaf speckles (deterministic) + sunlit rim
+        for (int i = 0; i < 46; i++) {
+            float lx = x + sway + (((i * 53) % 190) - 95) * s;
+            float ly = y - (138 + (i * 37) % 150) * s;
+            circ(c, lx, ly, (2.4f + (i % 3)) * s, i % 3 == 0 ? 0xAA9CCC65 : 0x7743A047);
+        }
+        c.drawArc(x - 92 * s + sway, y - 300 * s, x + 70 * s + sway, y - 150 * s, 195, 95, false, stroke(0x66C5E1A5, 5 * s));
+        for (int i = 0; i < 8; i++) { // fruit with highlight
+            float fx = x + sway + ((i * 41) % 130 - 65) * s, fy = y - (150 + (i * 31) % 105) * s;
+            circ(c, fx, fy, 6.5f * s, 0xFFFF7043); circ(c, fx - 2 * s, fy - 2 * s, 2.2f * s, 0xFFFFCCBC);
+        }
+        // hanging vine
+        float vx = x - 70 * s + sway;
+        line(c, vx, y - 150 * s, vx + 6 * s, y - 86 * s, 0xFF2E7D32, 3 * s);
+        for (int i = 0; i < 4; i++) oval(c, vx - 7 * s, y - (140 - i * 15) * s, vx + 7 * s, y - (128 - i * 15) * s, 0xFF43A047);
+    }
+    private void bush(Canvas c, float x, float y, float s, float t, int base) {
+        float sway = (float) Math.sin(t * 1.3 + x * 0.07) * 2 * s;
+        float[][] bl = {{-42,-16,34},{0,-30,42},{42,-16,34},{-20,-38,32},{22,-40,30},{0,-52,28}};
+        for (int i = 0; i < bl.length; i++) {
+            float cx = x + sway + bl[i][0] * s, cy = y + bl[i][1] * s, r = bl[i][2] * s;
+            gradOval(c, cx - r, cy - r * 0.8f, cx + r, cy + r * 0.8f,
+                    shade(base, 1.15f + i * 0.05f), shade(base, 0.7f));
+        }
+        for (int i = 0; i < 16; i++) {
+            float lx = x + sway + (((i * 37) % 110) - 55) * s, ly = y - (12 + (i * 23) % 52) * s;
+            circ(c, lx, ly, 2.6f * s, 0x99AED581);
+            if (i % 4 == 0) circ(c, lx + 6 * s, ly - 4 * s, 4 * s, i % 8 == 0 ? 0xFFF48FB1 : 0xFFFFF59D);
         }
     }
+    private void distantTree(Canvas c, float x, float y, float s, int col) {
+        rect(c, x - 3 * s, y - 34 * s, x + 3 * s, y, shade(col, 0.75f));
+        oval(c, x - 34 * s, y - 96 * s, x + 34 * s, y - 30 * s, col);
+        oval(c, x - 22 * s, y - 112 * s, x + 24 * s, y - 52 * s, shade(col, 1.12f));
+    }
+    private void sunGlow(Canvas c, float x, float y, float r, float t) {
+        for (int i = 5; i >= 1; i--) circ(c, x, y, r * (1 + i * 0.55f), 0x14FFD54F);
+        sun(c, x, y, r, t);
+    }
+    private void lightWash(Canvas c) { // warm diagonal light + soft vignette
+        p.setStyle(Paint.Style.FILL);
+        p.setShader(new LinearGradient(0, 0, LW, LH, 0x22FFF3C4, 0x00000000, Shader.TileMode.CLAMP));
+        c.drawRect(0, 0, LW, LH, p); p.setShader(null);
+        p.setShader(new RadialGradient(LW / 2, LH * 0.46f, Math.max(LW, LH) * 0.78f,
+                0x00000000, 0x30000000, Shader.TileMode.CLAMP));
+        c.drawRect(0, 0, LW, LH, p); p.setShader(null);
+    }
+    private void treeline(Canvas c, float y, float t, int col) {
+        for (float x = -20; x < LW + 40; x += 64) {
+            float s = 0.55f + ((int) (x / 64) % 3) * 0.16f;
+            distantTree(c, x + ((int) (x / 64) % 2) * 18, y + 6, s, col);
+        }
+    }
+
     private void house(Canvas c, float x, float y, float w, int wall, int roof) {
         float h = w * 0.62f;
         gradRect(c, x, y - h, x + w, y, shade(wall, 1.03f), shade(wall, 0.86f));
@@ -178,18 +254,22 @@ public class Renderer {
         }
     }
     private void grassAndFlowers(Canvas c, float top, float t) {
-        for (int i = 0; i < 46; i++) {
-            float x = (i * 167 + 23) % 720, y = top + (i * 89) % 430;
-            float sway = (float) Math.sin(t * 2 + i) * 3;
-            line(c, x, y, x - 5 + sway, y - 18, 0xFF2E7D32, 3);
-            line(c, x + 6, y, x + 11 + sway, y - 15, 0xFF43A047, 3);
+        float span = Math.max(60, LH - top - 14);
+        int n = land ? 90 : 52;
+        for (int i = 0; i < n; i++) {
+            float x = (i * 167 + 23) % (int) LW, y = top + (i * 89) % (int) span;
+            float sc = 0.7f + (y - top) / span * 0.9f; // nearer = bigger
+            float sway = (float) Math.sin(t * 2 + i) * 3 * sc;
+            line(c, x, y, x - 5 * sc + sway, y - 19 * sc, 0xFF2E7D32, 3 * sc);
+            line(c, x + 6 * sc, y, x + 11 * sc + sway, y - 16 * sc, 0xFF43A047, 3 * sc);
+            line(c, x + 3 * sc, y, x + 3 * sc + sway, y - 23 * sc, 0xFF66BB6A, 2.6f * sc);
             if (i % 3 == 0) {
                 int col = i % 9 == 0 ? 0xFFE91E63 : (i % 6 == 0 ? 0xFFFFEB3B : 0xFFFFFFFF);
                 for (int k = 0; k < 5; k++) {
-                    double a = k * Math.PI * 2 / 5;
-                    circ(c, x + 3 + (float) Math.cos(a) * 6, y - 24 + (float) Math.sin(a) * 6, 5, col);
+                    double an = k * Math.PI * 2 / 5;
+                    circ(c, x + 3 * sc + (float) Math.cos(an) * 6 * sc, y - 26 * sc + (float) Math.sin(an) * 6 * sc, 5 * sc, col);
                 }
-                circ(c, x + 3, y - 24, 4, 0xFFFF9800);
+                circ(c, x + 3 * sc, y - 26 * sc, 4 * sc, 0xFFFF9800);
             }
         }
     }
@@ -203,191 +283,322 @@ public class Renderer {
         circ(c, x - r * 0.35f, y - r * 0.35f, r * 0.28f, 0x66FFFFFF);
     }
 
+    /** v0.4 high-quality scenes: sky depth, far hills/treeline, mid layer,
+     *  foreground framing, atmospheric light. Adapts to 9:16 and 16:9. */
     private void drawScene(Canvas c, int scene, float t) {
+        float HZ = LH * 0.52f; // horizon
         switch (scene) {
-            case 1: { // home interior
-                gradRect(c, 0, 0, 720, 900, 0xFFF7E8CE, 0xFFE8CBA0);
-                for (int i = 0; i < 8; i++) line(c, i * 95, 0, i * 95, 900, 0x14B08968, 3); // wallpaper stripes
-                gradRect(c, 0, 900, 720, 1280, 0xFFC49A72, 0xFF8D6E63);
-                for (int i = 0; i < 6; i++) line(c, 0, 945 + i * 58, 720, 945 + i * 58, 0xFF7A5A44, 4);
-                for (int i = 0; i < 5; i++) line(c, 60 + i * 150, 900, 20 + i * 170, 1280, 0x337A5A44, 3);
-                // window with view + curtains
-                gradRect(c, 84, 184, 292, 462, 0xFF81D4FA, 0xFFE1F5FE);
-                sun(c, 238, 252, 30, t);
-                oval(c, 84, 384, 292, 462, 0xFF66BB6A);
-                tree(c, 140, 440, 0.55f, t);
-                c.drawRect(84, 184, 292, 462, stroke(0xFF6D4C41, 12));
-                line(c, 188, 184, 188, 462, 0xFF6D4C41, 8); line(c, 84, 323, 292, 323, 0xFF6D4C41, 8);
-                for (int k = 0; k < 2; k++) { // curtains
-                    float cx0 = k == 0 ? 62 : 292;
+            case 1: { // ---- home interior ----
+                float floorY = LH * 0.70f;
+                gradRect(c, 0, 0, LW, floorY, 0xFFF9ECD2, 0xFFE6C69C);
+                for (float x = 0; x < LW; x += 92) line(c, x, 0, x, floorY, 0x14B08968, 3);
+                // warm lamp glow
+                circ(c, LW * 0.5f, LH * 0.10f, LH * 0.30f, 0x18FFD54F);
+                circ(c, LW * 0.5f, LH * 0.10f, LH * 0.17f, 0x20FFE082);
+                line(c, LW * 0.5f, 0, LW * 0.5f, LH * 0.07f, 0xFF4E342E, 5);
+                tri(c, LW * 0.5f - 52, LH * 0.14f, LW * 0.5f + 52, LH * 0.14f, LW * 0.5f, LH * 0.055f, 0xFFC2185B);
+                circ(c, LW * 0.5f, LH * 0.145f, 13, 0xFFFFF59D);
+                // floor with perspective planks
+                gradRect(c, 0, floorY, LW, LH, 0xFFC79A6B, 0xFF7A5A44);
+                for (int i = 0; i < 6; i++) {
+                    float y = floorY + (LH - floorY) * (i + 1) / 6f;
+                    line(c, 0, y, LW, y, 0xFF6B4A33, 3.5f);
+                }
+                for (int i = -4; i <= 4; i++)
+                    line(c, LW / 2 + i * LW * 0.09f, floorY, LW / 2 + i * LW * 0.20f, LH, 0x336B4A33, 3);
+                rect(c, 0, floorY - 14, LW, floorY, 0xFF8D6E63); // skirting
+                // window left with view, curtains, light spill
+                float wx = LW * 0.06f, wy = LH * 0.15f, ww = LW * (land ? 0.20f : 0.30f), wh = LH * 0.34f;
+                Path spill = new Path();
+                spill.moveTo(wx, wy + wh); spill.lineTo(wx + ww, wy + wh);
+                spill.lineTo(wx + ww + LW * 0.16f, LH); spill.lineTo(wx + LW * 0.05f, LH); spill.close();
+                c.drawPath(spill, fill(0x26FFF3C4));
+                gradRect(c, wx, wy, wx + ww, wy + wh, 0xFF81D4FA, 0xFFE1F5FE);
+                sunGlow(c, wx + ww * 0.74f, wy + wh * 0.24f, 26, t);
+                oval(c, wx, wy + wh * 0.72f, wx + ww, wy + wh, 0xFF66BB6A);
+                tree(c, wx + ww * 0.28f, wy + wh * 0.94f, 0.42f, t);
+                distantTree(c, wx + ww * 0.82f, wy + wh * 0.86f, 0.5f, 0xFF43A047);
+                c.drawRect(wx, wy, wx + ww, wy + wh, stroke(0xFF6D4C41, 11));
+                line(c, wx + ww / 2, wy, wx + ww / 2, wy + wh, 0xFF6D4C41, 7);
+                line(c, wx, wy + wh / 2, wx + ww, wy + wh / 2, 0xFF6D4C41, 7);
+                for (int k = 0; k < 2; k++) {
+                    float cx0 = k == 0 ? wx - 20 : wx + ww + 20;
+                    float dir = k == 0 ? 1 : -1;
                     Path cu = new Path();
-                    cu.moveTo(cx0, 160); cu.lineTo(cx0 + (k == 0 ? 52 : -52), 160);
-                    cu.quadTo(cx0 + (k == 0 ? 18 : -18), 320, cx0 + (k == 0 ? 44 : -44), 486);
-                    cu.lineTo(cx0, 486); cu.close();
-                    c.drawPath(cu, fill(0xFFC2185B));
-                    line(c, cx0 + (k == 0 ? 16 : -16), 170, cx0 + (k == 0 ? 14 : -14), 470, 0xFF880E4F, 4);
+                    cu.moveTo(cx0, wy - 22); cu.lineTo(cx0 + dir * 50, wy - 22);
+                    cu.quadTo(cx0 + dir * 16, wy + wh * 0.5f, cx0 + dir * 42, wy + wh + 22);
+                    cu.lineTo(cx0, wy + wh + 22); cu.close();
+                    p.setStyle(Paint.Style.FILL);
+                    p.setShader(new LinearGradient(cx0, 0, cx0 + dir * 50, 0, 0xFFE91E63, 0xFF880E4F, Shader.TileMode.CLAMP));
+                    c.drawPath(cu, p); p.setShader(null);
+                    line(c, cx0 + dir * 15, wy - 12, cx0 + dir * 13, wy + wh + 10, 0xFF880E4F, 4);
+                    circ(c, cx0 + dir * 30, wy + wh * 0.62f, 8, 0xFFFFD54F); // tie-back
                 }
-                line(c, 52, 156, 332, 156, 0xFF4E342E, 7);
+                line(c, wx - 30, wy - 26, wx + ww + 30, wy - 26, 0xFF4E342E, 7);
+                circ(c, wx - 34, wy - 26, 9, 0xFFFFB300); circ(c, wx + ww + 34, wy - 26, 9, 0xFFFFB300);
                 // wall clock
-                circ(c, 410, 215, 52, 0xFFFFFFFF);
-                c.drawCircle(410, 215, 52, stroke(0xFF5D4037, 8));
+                float clx = LW * (land ? 0.40f : 0.57f), cly = LH * 0.20f;
+                circ(c, clx, cly, 50, 0xFFFFFFFF); c.drawCircle(clx, cly, 50, stroke(0xFF5D4037, 8));
                 for (int i = 0; i < 12; i++) {
-                    double a = i * Math.PI / 6;
-                    circ(c, 410 + (float) Math.sin(a) * 42, 215 - (float) Math.cos(a) * 42, 3, 0xFF5D4037);
+                    double an = i * Math.PI / 6;
+                    circ(c, clx + (float) Math.sin(an) * 40, cly - (float) Math.cos(an) * 40, 3, 0xFF5D4037);
                 }
-                line(c, 410, 215, 410, 182, 0xFF263238, 6);
-                line(c, 410, 215, 438, 228, 0xFF263238, 5);
-                circ(c, 410, 215, 6, 0xFFD32F2F);
+                line(c, clx, cly, clx, cly - 32, 0xFF263238, 6);
+                line(c, clx, cly, clx + 27, cly + 13, 0xFF263238, 5);
+                circ(c, clx, cly, 6, 0xFFD32F2F);
                 // framed picture
-                gradRect(c, 520, 150, 660, 300, 0xFFFFF8E1, 0xFFFFECB3);
-                c.drawRect(520, 150, 660, 300, stroke(0xFF8D6E63, 10));
-                sun(c, 625, 195, 18, t);
-                tri(c, 530, 292, 585, 205, 640, 292, 0xFF66BB6A);
-                tri(c, 575, 292, 620, 228, 655, 292, 0xFF43A047);
-                // bookshelf
-                gradRect(c, 500, 430, 672, 900, 0xFF795548, 0xFF4E342E);
+                float px = LW * (land ? 0.56f : 0.72f), py = LH * 0.13f, pw = LW * (land ? 0.13f : 0.20f), ph = LH * 0.17f;
+                gradRect(c, px, py, px + pw, py + ph, 0xFFFFF8E1, 0xFFFFECB3);
+                c.drawRect(px, py, px + pw, py + ph, stroke(0xFF8D6E63, 9));
+                sun(c, px + pw * 0.76f, py + ph * 0.30f, 16, t);
+                tri(c, px + 6, py + ph - 6, px + pw * 0.42f, py + ph * 0.36f, px + pw * 0.78f, py + ph - 6, 0xFF66BB6A);
+                tri(c, px + pw * 0.45f, py + ph - 6, px + pw * 0.72f, py + ph * 0.52f, px + pw - 6, py + ph - 6, 0xFF43A047);
+                // bookshelf right
+                float bx = LW * (land ? 0.80f : 0.70f), bw = LW * (land ? 0.15f : 0.24f);
+                gradRect(c, bx, LH * 0.34f, bx + bw, floorY, 0xFF795548, 0xFF4E342E);
+                c.drawRect(bx, LH * 0.34f, bx + bw, floorY, stroke(OUT, 3));
                 int[] bookCols = {0xFFD32F2F, 0xFF1976D2, 0xFF388E3C, 0xFFFBC02D, 0xFF7B1FA2, 0xFF0097A7};
                 for (int sh = 0; sh < 3; sh++) {
-                    float sy = 560 + sh * 130;
-                    rect(c, 512, sy, 660, sy + 12, 0xFF3E2723);
-                    for (int i = 0; i < 6; i++)
-                        gradRect(c, 520 + i * 23, sy - 78 + (i % 3) * 8, 540 + i * 23, sy,
+                    float sy = LH * 0.34f + (floorY - LH * 0.34f) * (sh + 1) / 3f;
+                    rect(c, bx + 8, sy - 10, bx + bw - 8, sy, 0xFF3E2723);
+                    float bh = (floorY - LH * 0.34f) / 3f - 26;
+                    for (int i = 0; i < 6; i++) {
+                        float bxx = bx + 14 + i * (bw - 28) / 6f;
+                        gradRect(c, bxx, sy - 10 - bh + (i % 3) * 7, bxx + (bw - 40) / 6f, sy - 10,
                                 bookCols[(i + sh) % 6], shade(bookCols[(i + sh) % 6], 0.7f));
+                    }
                 }
-                // plant + sofa hint + rug
-                tri(c, 348, 900, 428, 900, 412, 830, 0xFFBF360C);
-                tri(c, 348, 900, 428, 900, 364, 830, 0xFFD84315);
-                for (int i = 0; i < 6; i++) {
-                    double a = -Math.PI / 2 + (i - 2.5) * 0.42;
-                    line(c, 388, 845, 388 + (float) Math.cos(a) * 78, 845 + (float) Math.sin(a) * 95, 0xFF2E7D32, 9);
+                // plant + rug
+                float plx = LW * (land ? 0.70f : 0.54f);
+                tri(c, plx - 38, floorY, plx + 38, floorY, plx + 24, floorY - 66, 0xFFBF360C);
+                tri(c, plx - 38, floorY, plx + 38, floorY, plx - 24, floorY - 66, 0xFFD84315);
+                for (int i = 0; i < 7; i++) {
+                    double an = -Math.PI / 2 + (i - 3) * 0.40;
+                    float exx = plx + (float) Math.cos(an) * 76, eyy = floorY - 58 + (float) Math.sin(an) * 92;
+                    line(c, plx, floorY - 58, exx, eyy, 0xFF2E7D32, 8);
+                    oval(c, exx - 13, eyy - 9, exx + 13, eyy + 9, 0xFF43A047);
                 }
-                gradOval(c, 80, 1015, 640, 1145, 0xFFC2185B, 0xFF880E4F);
-                oval(c, 125, 1038, 595, 1122, 0xFFAD1457);
-                c.drawOval(165, 1052, 555, 1108, stroke(0xFFFFD54F, 4));
+                gradOval(c, LW * 0.13f, LH * 0.80f, LW * 0.87f, LH * 0.90f, 0xFFC2185B, 0xFF880E4F);
+                oval(c, LW * 0.19f, LH * 0.822f, LW * 0.81f, LH * 0.878f, 0xFFAD1457);
+                c.drawOval(LW * 0.25f, LH * 0.838f, LW * 0.75f, LH * 0.862f, stroke(0xFFFFD54F, 3.5f));
                 break;
             }
-            case 2: { // pond
-                gradRect(c, 0, 0, 720, 700, 0xFF4FC3F7, 0xFFE1F5FE);
-                sun(c, 618, 128, 50, t);
-                cloud(c, 40, 105, 1.1f, t); cloud(c, 330, 66, 0.85f, t);
-                bird(c, 210, 210, 1f, t); bird(c, 300, 250, 0.7f, t);
-                oval(c, -80, 500, 420, 700, 0xFF81C784); oval(c, 330, 480, 800, 700, 0xFF66BB6A);
-                gradRect(c, 0, 580, 720, 790, 0xFF7CB342, 0xFF558B2F);
-                house(c, 255, 625, 165, 0xFFFFECB3, 0xFFB71C1C);
-                tree(c, 92, 650, 1.2f, t); tree(c, 645, 640, 1.35f, t); tree(c, 515, 615, 0.8f, t);
-                // pond water
-                gradOval(c, -70, 715, 790, 1190, 0xFF29B6F6, 0xFF0277BD);
-                oval(c, 30, 765, 690, 1125, 0x334FC3F7);
+            case 2: { // ---- pond ----
+                gradRect(c, 0, 0, LW, HZ + 60, 0xFF4FC3F7, 0xFFE1F5FE);
+                sunGlow(c, LW - 118, 112, 48, t);
+                cloud(c, LW * 0.04f, 92, 1.1f, t); cloud(c, LW * 0.42f, 58, 0.85f, t);
+                if (land) cloud(c, LW * 0.68f, 120, 0.7f, t);
+                bird(c, LW * 0.30f, 190, 1f, t); bird(c, LW * 0.42f, 232, 0.7f, t);
+                oval(c, -LW * 0.15f, HZ - 120, LW * 0.55f, HZ + 60, 0xFFA5D6A7);
+                oval(c, LW * 0.45f, HZ - 140, LW * 1.15f, HZ + 60, 0xFF81C784);
+                treeline(c, HZ + 8, t, 0xFF558B2F);
+                gradRect(c, 0, HZ, LW, HZ + LH * 0.10f, 0xFF7CB342, 0xFF558B2F);
+                house(c, LW * (land ? 0.44f : 0.35f), HZ + LH * 0.075f, land ? 175 : 165, 0xFFFFECB3, 0xFFB71C1C);
+                tree(c, LW * 0.10f, HZ + LH * 0.09f, 1.05f, t);
+                tree(c, LW * 0.90f, HZ + LH * 0.085f, 1.18f, t);
+                if (land) { tree(c, LW * 0.27f, HZ + LH * 0.07f, 0.8f, t); tree(c, LW * 0.70f, HZ + LH * 0.07f, 0.85f, t); }
+                // water with depth + sky reflection
+                float wTop = HZ + LH * 0.085f, wBot = LH * 0.86f;
+                gradOval(c, -LW * 0.08f, wTop, LW * 1.08f, wBot + LH * 0.10f, 0xFF4FC3F7, 0xFF01579B);
+                oval(c, LW * 0.06f, wTop + 26, LW * 0.94f, wBot - 8, 0x2E81D4FA);
+                for (int i = 0; i < 7; i++) { // sun glitter path
+                    float gy = wTop + 34 + i * (wBot - wTop) / 7.5f;
+                    float gw = 26 + i * 13, off = (float) Math.sin(t * 2.2 + i * 1.7) * 12;
+                    line(c, LW - 118 - gw + off, gy, LW - 118 + gw + off, gy, 0x77FFF59D, 5);
+                }
                 for (int i = 0; i < 6; i++) {
-                    float y = 815 + i * 56, off = (float) Math.sin(t * 1.5 + i) * 16;
-                    c.drawArc(110 + off, y, 340 + off, y + 38, 15, 150, false, stroke(0xAAFFFFFF, 5));
-                    c.drawArc(415 - off, y + 22, 625 - off, y + 56, 15, 150, false, stroke(0x88FFFFFF, 5));
+                    float y = wTop + 52 + i * (wBot - wTop) / 6.5f, off = (float) Math.sin(t * 1.5 + i) * 16;
+                    c.drawArc(LW * 0.12f + off, y, LW * 0.44f + off, y + 34, 15, 150, false, stroke(0x99FFFFFF, 4.5f));
+                    c.drawArc(LW * 0.56f - off, y + 20, LW * 0.86f - off, y + 50, 15, 150, false, stroke(0x77FFFFFF, 4.5f));
                 }
                 // lotus + lily pads
-                for (int i = 0; i < 3; i++) {
-                    float lx = 140 + i * 190, ly = 880 + (i % 2) * 110;
-                    oval(c, lx - 42, ly - 14, lx + 42, ly + 16, 0xFF2E7D32);
-                    tri(c, lx, ly - 14, lx + 40, ly + 2, lx + 8, ly + 12, 0xFF29B6F6);
+                int pads = land ? 5 : 3;
+                for (int i = 0; i < pads; i++) {
+                    float lx = LW * (0.16f + i * 0.68f / Math.max(1, pads - 1)), ly = wTop + (wBot - wTop) * (0.34f + (i % 2) * 0.30f);
+                    oval(c, lx - 44, ly - 14, lx + 44, ly + 16, 0xFF2E7D32);
+                    oval(c, lx - 36, ly - 11, lx + 30, ly + 10, 0xFF43A047);
+                    tri(c, lx, ly - 14, lx + 42, ly + 2, lx + 8, ly + 12, 0xFF29B6F6);
                     for (int k = -2; k <= 2; k++)
-                        oval(c, lx + k * 11 - 9, ly - 34 + Math.abs(k) * 7, lx + k * 11 + 9, ly - 6, 0xFFF48FB1);
-                    circ(c, lx, ly - 18, 7, 0xFFFFD54F);
+                        oval(c, lx + k * 11 - 9, ly - 36 + Math.abs(k) * 7, lx + k * 11 + 9, ly - 6, 0xFFF48FB1);
+                    circ(c, lx, ly - 19, 7, 0xFFFFD54F);
                 }
-                // duck family
-                float dx = (float) Math.sin(t * 0.5) * 22;
-                oval(c, 505 + dx, 795, 600 + dx, 842, 0xFFFFFFFF);
-                oval(c, 520 + dx, 812, 575 + dx, 838, 0xFFE0E0E0);
-                circ(c, 598 + dx, 792, 21, 0xFFFFFFFF);
-                tri(c, 612 + dx, 786, 646 + dx, 797, 612 + dx, 806, 0xFFFF9800);
-                circ(c, 604 + dx, 788, 4.5f, 0xFF212121); circ(c, 606 + dx, 786, 1.6f, 0xFFFFFFFF);
-                oval(c, 448 + dx, 822, 500 + dx, 850, 0xFFFFF59D);
-                circ(c, 498 + dx, 820, 13, 0xFFFFF59D);
-                tri(c, 507 + dx, 817, 526 + dx, 823, 507 + dx, 829, 0xFFFF9800);
-                gradRect(c, 0, 1005, 720, 1280, 0xFF8BC34A, 0xFF558B2F);
-                grassAndFlowers(c, 1030, t);
+                // duck family with wake
+                float dx = (float) Math.sin(t * 0.5) * 24, dy = wTop + (wBot - wTop) * 0.22f;
+                float duckX = LW * 0.68f + dx;
+                c.drawArc(duckX - 70, dy + 30, duckX + 40, dy + 62, 15, 150, false, stroke(0x88FFFFFF, 4));
+                oval(c, duckX - 48, dy, duckX + 48, dy + 46, 0xFFFFFFFF);
+                oval(c, duckX - 32, dy + 16, duckX + 24, dy + 42, 0xFFE0E0E0);
+                circ(c, duckX + 46, dy - 2, 21, 0xFFFFFFFF);
+                tri(c, duckX + 60, dy - 8, duckX + 94, dy + 3, duckX + 60, dy + 12, 0xFFFF9800);
+                circ(c, duckX + 52, dy - 6, 4.5f, 0xFF212121); circ(c, duckX + 54, dy - 8, 1.6f, 0xFFFFFFFF);
+                oval(c, duckX - 104, dy + 24, duckX - 52, dy + 52, 0xFFFFF59D);
+                circ(c, duckX - 54, dy + 22, 13, 0xFFFFF59D);
+                tri(c, duckX - 45, dy + 19, duckX - 26, dy + 25, duckX - 45, dy + 31, 0xFFFF9800);
+                // dragonfly
+                float dfx = LW * 0.30f + (float) Math.sin(t * 1.7) * 40, dfy = wTop + 60 + (float) Math.cos(t * 2.3) * 16;
+                line(c, dfx - 20, dfy, dfx + 20, dfy + 4, 0xFF00838F, 5);
+                oval(c, dfx - 26, dfy - 16, dfx + 2, dfy - 2, 0x66B2EBF2);
+                oval(c, dfx - 2, dfy - 16, dfx + 26, dfy - 2, 0x66B2EBF2);
+                // foreground bank + reeds
+                gradRect(c, 0, LH * 0.82f, LW, LH, 0xFF8BC34A, 0xFF33691E);
+                oval(c, -LW * 0.1f, LH * 0.78f, LW * 1.1f, LH * 0.90f, 0xFF7CB342);
+                for (int i = 0; i < (land ? 14 : 8); i++) {
+                    float rx = (i % 2 == 0) ? 18 + i * 13 : LW - 18 - i * 13;
+                    float rh = 90 + (i * 29) % 60, sway = (float) Math.sin(t * 1.6 + i) * 6;
+                    line(c, rx, LH * 0.90f, rx + sway, LH * 0.90f - rh, 0xFF33691E, 5);
+                    oval(c, rx + sway - 6, LH * 0.90f - rh - 34, rx + sway + 6, LH * 0.90f - rh + 4, 0xFF6D4C41);
+                }
+                grassAndFlowers(c, LH * 0.86f, t);
+                bush(c, 46, LH * 0.94f, 1.0f, t, 0xFF2E7D32);
+                bush(c, LW - 46, LH * 0.94f, 1.0f, t, 0xFF2E7D32);
                 break;
             }
-            case 3: { // market
-                gradRect(c, 0, 0, 720, 720, 0xFFFFCC80, 0xFFFFF3E0);
-                sun(c, 102, 118, 46, t);
-                cloud(c, 400, 80, 0.9f, t);
-                // buildings with windows
-                int[] bcol = {0xFFFFE0B2, 0xFFD1C4E9, 0xFFFFCDD2};
-                float[] bx = {0, 240, 490}, bw = {230, 240, 230}, by = {300, 355, 278};
-                for (int i = 0; i < 3; i++) {
-                    gradRect(c, bx[i], by[i], bx[i] + bw[i], 830, shade(bcol[i], 1.04f), shade(bcol[i], 0.82f));
-                    rect(c, bx[i], by[i], bx[i] + bw[i], by[i] + 16, shade(bcol[i], 0.7f));
+            case 3: { // ---- market ----
+                gradRect(c, 0, 0, LW, HZ + 90, 0xFFFFCC80, 0xFFFFF3E0);
+                sunGlow(c, 108, 108, 44, t);
+                cloud(c, LW * 0.52f, 66, 0.9f, t);
+                if (land) cloud(c, LW * 0.80f, 118, 0.7f, t);
+                // buildings row (depth: paler behind)
+                int nb = land ? 5 : 3;
+                int[] bcol = {0xFFFFE0B2, 0xFFD1C4E9, 0xFFFFCDD2, 0xFFC8E6C9, 0xFFBBDEFB};
+                for (int i = 0; i < nb; i++) {
+                    float bw2 = LW / nb, bx = i * bw2, by = HZ - LH * (0.16f + (i % 3) * 0.045f);
+                    gradRect(c, bx + 3, by, bx + bw2 - 3, HZ + LH * 0.16f, shade(bcol[i % 5], 1.05f), shade(bcol[i % 5], 0.80f));
+                    rect(c, bx + 3, by, bx + bw2 - 3, by + 15, shade(bcol[i % 5], 0.68f));
                     for (int r = 0; r < 2; r++) for (int colI = 0; colI < 3; colI++) {
-                        float wx = bx[i] + 26 + colI * 68, wy = by[i] + 44 + r * 92;
-                        gradRect(c, wx, wy, wx + 44, wy + 58, 0xFFB3E5FC, 0xFF4FC3F7);
-                        c.drawRect(wx, wy, wx + 44, wy + 58, stroke(0xFF6D4C41, 4));
-                        line(c, wx + 6, wy + 50, wx + 26, wy + 8, 0xAAFFFFFF, 4);
+                        float wx2 = bx + 22 + colI * (bw2 - 60) / 3f, wy2 = by + 38 + r * 78;
+                        if (wy2 + 52 > HZ + LH * 0.13f) continue;
+                        gradRect(c, wx2, wy2, wx2 + 42, wy2 + 54, 0xFFB3E5FC, 0xFF4FC3F7);
+                        c.drawRect(wx2, wy2, wx2 + 42, wy2 + 54, stroke(0xFF6D4C41, 4));
+                        line(c, wx2 + 6, wy2 + 46, wx2 + 25, wy2 + 8, 0xAAFFFFFF, 4);
+                        rect(c, wx2 - 3, wy2 + 54, wx2 + 45, wy2 + 62, 0xFF8D6E63);
+                        circ(c, wx2 + 10, wy2 + 52, 6, 0xFFE91E63); circ(c, wx2 + 30, wy2 + 52, 6, 0xFF43A047);
                     }
                 }
-                // bunting flags
-                for (int i = 0; i < 12; i++) {
-                    float fx = 10 + i * 60, fy = 420 + (float) Math.sin(i * 0.9 + t * 2) * 5 + (i % 2) * 8;
-                    tri(c, fx, fy, fx + 34, fy, fx + 17, fy + 36,
-                            new int[]{0xFFE53935, 0xFFFBC02D, 0xFF43A047, 0xFF1E88E5}[i % 4]);
+                // bunting strings with sag
+                for (int str = 0; str < 2; str++) {
+                    float y0 = HZ - LH * 0.10f + str * 54;
+                    for (int i = 0; i < 16; i++) {
+                        float fx = 8 + i * (LW - 16) / 16f;
+                        float sag = (float) Math.sin(i / 15f * Math.PI) * 26;
+                        float fy = y0 + sag + (float) Math.sin(i * 0.9 + t * 2) * 4;
+                        if (i < 15) line(c, fx, fy, fx + (LW - 16) / 16f,
+                                y0 + (float) Math.sin((i + 1) / 15f * Math.PI) * 26, 0xFF5D4037, 2.5f);
+                        tri(c, fx, fy, fx + 32, fy + 3, fx + 16, fy + 36,
+                                new int[]{0xFFE53935, 0xFFFBC02D, 0xFF43A047, 0xFF1E88E5}[i % 4]);
+                    }
                 }
                 // stalls
-                for (int i = 0; i < 3; i++) {
-                    float x = 14 + i * 240;
+                int ns = land ? 4 : 3;
+                float stallTop = HZ + LH * 0.045f, stallBot = LH * 0.72f;
+                for (int i = 0; i < ns; i++) {
+                    float sw2 = LW / ns, x = i * sw2 + 10, w2 = sw2 - 20;
                     int awn = i % 2 == 0 ? 0xFFD32F2F : 0xFF1565C0;
-                    for (int k = 0; k < 6; k++) // striped awning
-                        tri(c, x + k * 37, 565, x + 110, 468, x + (k + 1) * 37, 565,
+                    oval(c, x, stallBot - 8, x + w2, stallBot + 16, 0x2A000000); // shade
+                    for (int k = 0; k < 6; k++)
+                        tri(c, x + k * w2 / 6, stallTop + 62, x + w2 / 2, stallTop - 34, x + (k + 1) * w2 / 6, stallTop + 62,
                                 k % 2 == 0 ? awn : 0xFFFFFFFF);
-                    for (int k = 0; k < 6; k++) circ(c, x + 18 + k * 37, 568, 17, k % 2 == 0 ? shade(awn, 0.85f) : 0xFFF5F5F5);
-                    line(c, x + 24, 565, x + 24, 835, 0xFF5D4037, 9);
-                    line(c, x + 196, 565, x + 196, 835, 0xFF5D4037, 9);
-                    gradRect(c, x + 12, 705, x + 208, 838, 0xFFA1887F, 0xFF6D4C41);
-                    for (int j = 0; j < 5; j++) line(c, x + 20, 728 + j * 24, x + 200, 728 + j * 24, 0xFF5D4037, 3);
-                    // produce piles in baskets
+                    for (int k = 0; k < 6; k++)
+                        circ(c, x + w2 / 12 + k * w2 / 6, stallTop + 66, w2 / 13, k % 2 == 0 ? shade(awn, 0.85f) : 0xFFF5F5F5);
+                    line(c, x + 20, stallTop + 62, x + 20, stallBot, 0xFF5D4037, 9);
+                    line(c, x + w2 - 20, stallTop + 62, x + w2 - 20, stallBot, 0xFF5D4037, 9);
+                    gradRect(c, x + 8, stallBot - 118, x + w2 - 8, stallBot, 0xFFA1887F, 0xFF6D4C41);
+                    for (int j = 0; j < 4; j++)
+                        line(c, x + 16, stallBot - 96 + j * 26, x + w2 - 16, stallBot - 96 + j * 26, 0xFF5D4037, 3);
                     for (int bsk = 0; bsk < 3; bsk++) {
-                        float px = x + 48 + bsk * 62;
-                        tri(c, px - 28, 700, px + 28, 700, px + 18, 728, 0xFF8D6E63);
-                        tri(c, px - 28, 700, px + 28, 700, px - 18, 728, 0xFFA1887F);
+                        float px2 = x + w2 * (0.22f + bsk * 0.28f), py2 = stallBot - 118;
+                        tri(c, px2 - 28, py2, px2 + 28, py2, px2 + 18, py2 + 28, 0xFF8D6E63);
+                        tri(c, px2 - 28, py2, px2 + 28, py2, px2 - 18, py2 + 28, 0xFFA1887F);
                         int pc = new int[]{0xFFFF9800, 0xFFE53935, 0xFF7CB342}[(bsk + i) % 3];
                         for (int j = 0; j < 6; j++) {
-                            float fx2 = px - 20 + (j % 3) * 20, fy2 = 688 - (j / 3) * 17;
-                            circ(c, fx2, fy2, 13, pc);
-                            circ(c, fx2 - 4, fy2 - 4, 4, 0x66FFFFFF);
+                            float fx2 = px2 - 20 + (j % 3) * 20, fy2 = py2 - 12 - (j / 3) * 17;
+                            circ(c, fx2, fy2, 13, pc); circ(c, fx2 - 4, fy2 - 4, 4, 0x66FFFFFF);
                         }
-                        circ(c, px, 664, 6, 0xFF43A047);
+                        circ(c, px2, py2 - 36, 6, 0xFF43A047);
                     }
+                    // hanging lantern
+                    float lx2 = x + w2 / 2, ly2 = stallTop + 96 + (float) Math.sin(t * 2 + i) * 3;
+                    line(c, lx2, stallTop + 62, lx2, ly2 - 16, 0xFF4E342E, 3);
+                    circ(c, lx2, ly2, 26, 0x33FFD54F);
+                    oval(c, lx2 - 15, ly2 - 18, lx2 + 15, ly2 + 18, 0xFFFFD54F);
+                    line(c, lx2 - 15, ly2, lx2 + 15, ly2, 0xFFFF8F00, 3);
                 }
-                gradRect(c, 0, 838, 720, 1280, 0xFFD7CCC8, 0xFFA1887F);
-                for (int i = 0; i < 6; i++) line(c, 0, 880 + i * 68, 720, 880 + i * 68, 0x558D6E63, 4);
-                for (int i = 0; i < 7; i++) line(c, i * 118, 838, i * 98 - 30, 1280, 0x338D6E63, 4);
+                // paved ground with perspective
+                gradRect(c, 0, stallBot, LW, LH, 0xFFD7CCC8, 0xFF8D6E63);
+                for (int i = 0; i < 5; i++) {
+                    float y = stallBot + (LH - stallBot) * (i + 1) / 5f;
+                    line(c, 0, y, LW, y, 0x558D6E63, 4);
+                }
+                for (int i = -5; i <= 5; i++)
+                    line(c, LW / 2 + i * LW * 0.08f, stallBot, LW / 2 + i * LW * 0.17f, LH, 0x338D6E63, 4);
+                // foreground crates
+                for (int k = 0; k < 2; k++) {
+                    float cx2 = k == 0 ? 8 : LW - 92, cy2 = LH * 0.86f;
+                    gradRect(c, cx2, cy2, cx2 + 84, cy2 + 66, 0xFFBCAAA4, 0xFF795548);
+                    c.drawRect(cx2, cy2, cx2 + 84, cy2 + 66, stroke(0xFF5D4037, 4));
+                    line(c, cx2, cy2, cx2 + 84, cy2 + 66, 0xFF8D6E63, 5);
+                    line(c, cx2 + 84, cy2, cx2, cy2 + 66, 0xFF8D6E63, 5);
+                    for (int j = 0; j < 4; j++) circ(c, cx2 + 18 + j * 17, cy2 - 6, 11, k == 0 ? 0xFFFF9800 : 0xFFE53935);
+                }
                 break;
             }
-            default: { // village
-                gradRect(c, 0, 0, 720, 760, 0xFF29B6F6, 0xFFE1F5FE);
-                sun(c, 622, 122, 52, t);
-                cloud(c, 36, 100, 1.15f, t); cloud(c, 300, 62, 0.8f, t);
-                bird(c, 250, 215, 1f, t); bird(c, 345, 260, 0.72f, t); bird(c, 160, 275, 0.6f, t);
-                oval(c, -120, 520, 380, 740, 0xFFA5D6A7); oval(c, 350, 500, 840, 740, 0xFF81C784);
-                gradRect(c, 0, 625, 720, 1280, 0xFF66BB6A, 0xFF2E7D32);
-                house(c, 36, 688, 212, 0xFFFFF8E1, 0xFFAD1457);
-                house(c, 478, 672, 192, 0xFFE3F2FD, 0xFF1565C0);
-                tree(c, 338, 700, 1.28f, t); tree(c, 684, 742, 0.95f, t); tree(c, 26, 800, 0.78f, t);
-                // fence
-                for (int i = 0; i < 9; i++) {
-                    float fx = 268 + i * 24;
-                    gradRect(c, fx, 712, fx + 13, 772, 0xFFBCAAA4, 0xFF8D6E63);
-                    tri(c, fx, 712, fx + 6.5f, 698, fx + 13, 712, 0xFFA1887F);
+            default: { // ---- village ----
+                gradRect(c, 0, 0, LW, HZ + 70, 0xFF29B6F6, 0xFFE1F5FE);
+                sunGlow(c, LW - 118, 114, 50, t);
+                cloud(c, LW * 0.04f, 94, 1.15f, t); cloud(c, LW * 0.40f, 56, 0.82f, t);
+                if (land) cloud(c, LW * 0.66f, 128, 0.72f, t);
+                bird(c, LW * 0.34f, 202, 1f, t); bird(c, LW * 0.46f, 246, 0.72f, t); bird(c, LW * 0.22f, 262, 0.6f, t);
+                // far hills + treeline (atmospheric depth)
+                oval(c, -LW * 0.18f, HZ - 150, LW * 0.52f, HZ + 70, 0xFFB9DDB5);
+                oval(c, LW * 0.42f, HZ - 175, LW * 1.18f, HZ + 70, 0xFF9CCC9C);
+                treeline(c, HZ + 10, t, 0xFF6FA86B);
+                gradRect(c, 0, HZ + 4, LW, LH, 0xFF66BB6A, 0xFF1B5E20);
+                oval(c, -LW * 0.2f, HZ + LH * 0.10f, LW * 0.6f, LH * 1.05f, 0x2243A047);
+                oval(c, LW * 0.5f, HZ + LH * 0.16f, LW * 1.25f, LH * 1.1f, 0x1A2E7D32);
+                // houses + trees (mid layer)
+                float houseW = land ? 238 : 208, houseBase = HZ + LH * (land ? 0.20f : 0.115f);
+                house(c, LW * (land ? 0.055f : 0.045f), houseBase, houseW, 0xFFFFF8E1, 0xFFAD1457);
+                house(c, LW - LW * (land ? 0.055f : 0.045f) - houseW * 0.92f, houseBase - 14, houseW * 0.92f, 0xFFE3F2FD, 0xFF1565C0);
+                if (land) house(c, LW * 0.315f, HZ + LH * 0.13f, 150, 0xFFFFECB3, 0xFF6A1B9A);
+                tree(c, LW * 0.50f, HZ + LH * (land ? 0.22f : 0.14f), land ? 1.12f : 1.22f, t);
+                tree(c, LW * (land ? 0.255f : 0.93f), HZ + LH * 0.20f, 0.9f, t);
+                if (land) tree(c, LW * 0.755f, HZ + LH * 0.20f, 0.95f, t);
+                // fence behind characters
+                float fenceY = HZ + LH * (land ? 0.30f : 0.20f);
+                for (float fx = LW * 0.34f; fx < LW * 0.66f; fx += 26) {
+                    gradRect(c, fx, fenceY, fx + 14, fenceY + 58, 0xFFBCAAA4, 0xFF8D6E63);
+                    tri(c, fx, fenceY, fx + 7, fenceY - 14, fx + 14, fenceY, 0xFFA1887F);
                 }
-                line(c, 264, 730, 484, 730, 0xFF8D6E63, 7);
-                line(c, 264, 754, 484, 754, 0xFF8D6E63, 7);
-                // dirt path with stones
+                line(c, LW * 0.335f, fenceY + 18, LW * 0.665f, fenceY + 18, 0xFF8D6E63, 7);
+                line(c, LW * 0.335f, fenceY + 42, LW * 0.665f, fenceY + 42, 0xFF8D6E63, 7);
+                // dirt path to viewer
                 Path pa = new Path();
-                pa.moveTo(292, 1280); pa.quadTo(330, 980, 356, 770);
-                pa.lineTo(398, 770); pa.quadTo(420, 1000, 448, 1280); pa.close();
-                c.drawPath(pa, fill(0xFFE3D5C3));
-                for (int i = 0; i < 9; i++)
-                    oval(c, 330 + (i * 41) % 80, 830 + i * 50, 362 + (i * 41) % 80, 848 + i * 50, 0xFFC9BBA6);
-                grassAndFlowers(c, 770, t);
+                pa.moveTo(LW * 0.40f, LH); pa.quadTo(LW * 0.455f, LH * 0.78f, LW * 0.485f, fenceY + 56);
+                pa.lineTo(LW * 0.525f, fenceY + 56); pa.quadTo(LW * 0.555f, LH * 0.80f, LW * 0.62f, LH); pa.close();
+                p.setStyle(Paint.Style.FILL);
+                p.setShader(new LinearGradient(0, fenceY, 0, LH, 0xFFEFE3D0, 0xFFC9B08A, Shader.TileMode.CLAMP));
+                c.drawPath(pa, p); p.setShader(null);
+                for (int i = 0; i < 9; i++) {
+                    float sy = fenceY + 80 + i * (LH - fenceY - 90) / 9f;
+                    float sx2 = LW * 0.47f + (i * 41) % (int) (LW * 0.07f);
+                    oval(c, sx2, sy, sx2 + 30, sy + 15, 0xFFB8A586);
+                    oval(c, sx2 + 4, sy + 2, sx2 + 20, sy + 8, 0xFFD8C8AC);
+                }
+                grassAndFlowers(c, HZ + LH * 0.22f, t);
+                // foreground framing: bushes + overhanging leaves
+                bush(c, 40, LH * 0.965f, 1.25f, t, 0xFF1E6B34);
+                bush(c, LW - 40, LH * 0.965f, 1.25f, t, 0xFF1E6B34);
+                bush(c, LW * 0.16f, LH * 0.99f, 0.9f, t, 0xFF2E7D32);
+                bush(c, LW * 0.84f, LH * 0.99f, 0.9f, t, 0xFF2E7D32);
+                for (int i = 0; i < 7; i++) {
+                    float lx = -30 + i * 44, sway = (float) Math.sin(t * 1.2 + i) * 5;
+                    oval(c, lx + sway, -46, lx + 96 + sway, 30, i % 2 == 0 ? 0xDD1E6B34 : 0xDD2E8B47);
+                    float rx = LW - 66 - i * 44;
+                    oval(c, rx - sway, -50, rx + 96 - sway, 26, i % 2 == 0 ? 0xDD2E8B47 : 0xDD1E6B34);
+                }
             }
         }
+        lightWash(c);
     }
 
     // ---------- characters ----------
@@ -799,24 +1010,26 @@ public class Renderer {
 
     // ---------- caption ----------
     private void drawCaption(Canvas c, Model.Line line, float prog) {
+        float capH = land ? 124 : 196, capY = LH - capH - (land ? 18 : 32);
+        float capX = land ? 44 : 28, capR = LW - capX;
         p.setStyle(Paint.Style.FILL); p.setColor(0xE6111111);
-        c.drawRoundRect(28, 1052, 692, 1246, 26, 26, p);
-        c.drawRoundRect(28, 1052, 692, 1246, 26, 26, stroke(0x55FFD54F, 3));
-        String speakerName = Model.displayName(line.speaker); // custom name if renamed
-        tp.setTextSize(32); tp.setTypeface(Typeface.DEFAULT_BOLD);
-        tp.setTextAlign(Paint.Align.LEFT);
-        float chipW = Math.min(600f, tp.measureText(speakerName) + 44f);
+        c.drawRoundRect(capX, capY, capR, capY + capH, 26, 26, p);
+        c.drawRoundRect(capX, capY, capR, capY + capH, 26, 26, stroke(0x55FFD54F, 3));
+        String speakerName = Model.displayName(line.speaker);
+        tp.setTypeface(fontBold != null ? fontBold : Typeface.DEFAULT_BOLD);
+        tp.setTextSize(land ? 30 : 32); tp.setTextAlign(Paint.Align.LEFT);
+        float chipW = Math.min(capR - capX - 48, tp.measureText(speakerName) + 44f);
         p.setColor(line.speaker.color);
-        c.drawRoundRect(52, 1072, 52 + chipW, 1120, 24, 24, p);
+        c.drawRoundRect(capX + 24, capY + 18, capX + 24 + chipW, capY + (land ? 62 : 68), 22, 22, p);
         tp.setColor(0xFFFFFFFF);
-        c.drawText(speakerName, 72, 1108, tp);
-        tp.setTextSize(40);
+        c.drawText(speakerName, capX + 46, capY + (land ? 52 : 56), tp);
+        tp.setTextSize(land ? 37 : 40);
         String[] words = line.text.split("\\s+");
         int cur = Math.min(words.length - 1, (int) (prog * words.length));
-        float x = 56, y = 1178;
+        float x = capX + 28, y = capY + (land ? 106 : 128), lineH = land ? 44 : 50;
         for (int i = 0; i < words.length; i++) {
             float w = tp.measureText(words[i] + " ");
-            if (x + w > 672 && x > 56) { x = 56; y += 50; if (y > 1238) break; }
+            if (x + w > capR - 24 && x > capX + 28) { x = capX + 28; y += lineH; if (y > capY + capH - 8) break; }
             tp.setColor(i == cur ? 0xFFFFEB3B : 0xFFFFFFFF);
             c.drawText(words[i], x, y, tp);
             x += w;

@@ -1,4 +1,4 @@
-# গল্প Studio (Golpo Studio) v0.4
+# গল্প Studio (Golpo Studio) v0.5
 
 Original Bengali story-to-cartoon-video app. Everything on-device, no server.
 
@@ -11,11 +11,19 @@ Original Bengali story-to-cartoon-video app. Everything on-device, no server.
 6. ▶ Preview দেখো, তারপর 🎞 MP4 Export — video Gallery-র Movies/GolpoStudio-তে যাবে।
 
 যে বলছে শুধু তার মুখ নড়ে (voice-এর amplitude অনুযায়ী), পাশের জন তাকিয়ে থাকে।
-Character প্রথমবার পর্দায় হেঁটে ঢোকে, কথা বলার সময় হাত নাড়ে, caption-এ চলমান শব্দ হলুদ হয়।
+Character প্রথমবার পর্দায় হেঁটে ঢুকে নিজের জায়গায় থেকে যায় — পরে আবার কথা বললেও side থেকে ফিরে আসে না (v0.5 fix)। কথা বলার সময় হাত নাড়ে, caption-এ চলমান শব্দ হলুদ হয়।
 
 ## Build
 `project/build.sh` — native Java, manual pipeline (aapt2 → javac → d8 → zipalign → apksigner),
 minSdk 24 / targetSdk 34, own keystore (`project/golpo.keystore`, passwords in `project/KEYSTORE_INFO.txt`).
+
+## v0.5
+- **Bug fix — character re-entry**: a character who was already on stage as the
+  listener used to vanish to the side and walk in again on their first speaking
+  line. Now every character has one fixed home slot and one entrance (opening
+  pair together at the start; a later character at their first line), then stays
+  on stage for the whole video. No re-entry on subsequent lines, preview and
+  export alike. 3+ speakers now all stay on stage in spread-out slots.
 
 ## v0.4
 - **16:9 landscape export** (1280×720) alongside 9:16 (720×1280): format picker cards,
@@ -50,9 +58,9 @@ minSdk 24 / targetSdk 34, own keystore (`project/golpo.keystore`, passwords in `
   installs via PackageInstaller. Manual "🔄 আপডেট চেক" button + version label too.
   INTERNET permission is only for this updater; story/voice/video never leave the phone.
 
-## Honest limits (v0.4 vs Cartoon Studio Pro)
+## Honest limits (v0.5 vs Cartoon Studio Pro)
 - 6 characters (theirs: 367 claimed), 4 scenes (theirs: 250+ items/scenes).
 - Detailed but still code-drawn vector characters (not painted art); no actions library (sit/run/age), no music/SFX library,
-  no thumbnail/SEO generator, no dialect script generator, one scene per video, max 2 characters on stage.
+  no thumbnail/SEO generator, no dialect script generator, one scene per video.
 - Line timing is proportional to text length across the voice track (not word-level forced alignment).
 - Not yet device-tested: install on the Redmi A4 5G and verify record/import/preview/export.

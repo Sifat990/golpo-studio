@@ -34,7 +34,7 @@ public final class Updater {
             "https://raw.githubusercontent.com/Sifat990/golpo-studio/main/version.json";
     static final String API_URL =
             "https://api.github.com/repos/Sifat990/golpo-studio/releases/latest";
-    static final String USER_AGENT = "GolpoStudio-Android/0.4 (com.sifat.golpostudio)";
+    static final String USER_AGENT = "GolpoStudio-Android/0.5 (com.sifat.golpostudio)";
     static final String RELEASES_PAGE = "github.com/Sifat990/golpo-studio/releases";
 
 

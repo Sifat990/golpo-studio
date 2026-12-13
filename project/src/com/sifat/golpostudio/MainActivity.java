@@ -484,7 +484,7 @@ public class MainActivity extends Activity {
     // ---- auto-update (GitHub Sifat990/golpo-studio) ----
     private String currentVersion() {
         try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionName; }
-        catch (Exception e) { return "0.4"; }
+        catch (Exception e) { return "0.5"; }
     }
     private void checkForUpdate(final boolean manual) {
         if (manual) setStatus("🔄 আপডেট চেক হচ্ছে…");

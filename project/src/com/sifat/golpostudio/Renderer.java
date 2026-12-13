@@ -5,7 +5,9 @@ import java.util.List;
 
 /** All-original vector scenes + characters, drawn on Canvas.
  *  v0.4: 9:16 (720x1280) AND 16:9 (1280x720) layouts, high-quality layered
- *  scenes (depth, atmospheric light, detailed trees), selectable Bengali font. */
+ *  scenes (depth, atmospheric light, detailed trees), selectable Bengali font.
+ *  v0.5: a character walks in ONLY on first appearance and then stays on
+ *  stage at a fixed home slot — never re-enters from the side on later lines. */
 public class Renderer {
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint tp = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -30,31 +32,70 @@ public class Renderer {
             acc += durs[i]; lt = durs[i];
         }
         Model.Line line = lines.get(idx);
-        Model.CharType listener = null;
-        for (Model.Line l : lines) if (l.speaker != line.speaker) { listener = l.speaker; break; }
         float mouth = mouthAt(t, envelope, lt, durs[idx]);
         float ground = land ? 612 : 1010;
         float cScale = land ? 0.80f : 1.0f;
+        // Stage model (v0.5 bug fix): every character has ONE fixed home slot
+        // (by order of first speaking appearance) and ONE entrance moment.
+        // The opening pair walks in together at t=0; any later character
+        // walks in at the start of their first line. After that entrance a
+        // character STAYS on stage at home for the rest of the video — a
+        // later line never teleports them back to the side to re-enter.
+        // (Old bug: the listener was already drawn on stage, yet their first
+        // speaking line still triggered the walk-in, so they vanished to the
+        // edge and came in again.) Position is a pure function of t, so
+        // preview scrubbing and export agree frame for frame.
         java.util.List<Model.CharType> order = new java.util.ArrayList<>();
-        for (Model.Line l : lines) if (!order.contains(l.speaker)) order.add(l.speaker);
-        int sSlot = order.indexOf(line.speaker);
-        float slotL = land ? 430 : 240, slotR = land ? 850 : 500;
-        float sHome = listener == null ? LW / 2 : (sSlot == 0 ? slotL : slotR);
-        boolean firstTime = true;
-        for (int i = 0; i < idx; i++) if (lines.get(i).speaker == line.speaker) firstTime = false;
-        float walk = firstTime ? Math.min(1f, lt / 0.7f) : 1f;
-        float ease = 1 - (1 - walk) * (1 - walk);
-        float from = sSlot == 0 ? -170 : LW + 170;
-        float sx = from + ease * (sHome - from);
-        float bob = (float) Math.abs(Math.sin(t * (walk < 1 ? 10 : 2.2))) * (walk < 1 ? 10 : 4) * cScale;
-        if (listener != null) {
-            int lSlot = order.indexOf(listener);
-            float lbob = (float) Math.abs(Math.sin(t * 1.8 + 1)) * 3 * cScale;
-            drawCharacter(cv, lSlot == 0 ? slotL : slotR, ground, cScale * 0.92f, listener, 0f, lbob,
-                    sSlot == 0 ? -1 : 1, false, t);
+        java.util.List<Float> firstStart = new java.util.ArrayList<>();
+        float lineStart = 0;
+        for (int i = 0; i < lines.size(); i++) {
+            if (!order.contains(lines.get(i).speaker)) {
+                order.add(lines.get(i).speaker);
+                firstStart.add(lineStart);
+            }
+            lineStart += durs[i];
         }
-        drawCharacter(cv, sx, ground, cScale, line.speaker, mouth, bob,
-                listener == null ? 0 : (sSlot == 0 ? 1 : -1), true, t);
+        int total = order.size();
+        if (total > 2) cScale *= (total == 3 ? 0.85f : 0.72f);
+        float[] home = new float[total];
+        for (int sIdx = 0; sIdx < total; sIdx++) home[sIdx] = homeX(sIdx, total);
+        int sSlot = order.indexOf(line.speaker);
+        // Non-speakers first (in slot order), speaker last / in front.
+        for (int pass = 0; pass < 2; pass++) {
+            for (int sIdx = 0; sIdx < total; sIdx++) {
+                boolean speaking = sIdx == sSlot;
+                if ((pass == 0) == speaking) continue;
+                float enterAt = sIdx < 2 ? 0f : firstStart.get(sIdx);
+                if (t < enterAt) continue; // not on stage yet
+                float walk = Math.min(1f, Math.max(0f, (t - enterAt) / 0.7f));
+                float ease = 1 - (1 - walk) * (1 - walk);
+                float from = home[sIdx] <= LW / 2 ? -170 : LW + 170;
+                float x = from + ease * (home[sIdx] - from);
+                float bob = walk < 1
+                        ? (float) Math.abs(Math.sin(t * 10 + sIdx)) * 10 * cScale
+                        : (float) Math.abs(Math.sin(t * (speaking ? 2.2 : 1.8) + sIdx)) * (speaking ? 4 : 3) * cScale;
+                int look = 0;
+                if (total > 1) {
+                    // Speaker looks at the nearest other character on stage;
+                    // everyone else looks at the speaker.
+                    float target = home[sSlot];
+                    if (speaking) {
+                        float best = Float.MAX_VALUE;
+                        for (int o = 0; o < total; o++) {
+                            if (o == sIdx) continue;
+                            float oEnter = o < 2 ? 0f : firstStart.get(o);
+                            if (t < oEnter) continue;
+                            float d = Math.abs(home[o] - home[sIdx]);
+                            if (d < best) { best = d; target = home[o]; }
+                        }
+                        if (best == Float.MAX_VALUE) target = home[sIdx];
+                    }
+                    look = target > home[sIdx] ? 1 : (target < home[sIdx] ? -1 : 0);
+                }
+                drawCharacter(cv, x, ground, cScale * (speaking ? 1f : 0.92f), order.get(sIdx),
+                        speaking ? mouth : 0f, bob, look, speaking, t);
+            }
+        }
         drawCaption(cv, line, lt / Math.max(0.1f, durs[idx]));
         // title pill (measured, centred)
         tp.setTypeface(fontBold != null ? fontBold : Typeface.DEFAULT_BOLD);
@@ -66,6 +107,15 @@ public class Renderer {
         tp.setColor(0xFFFFD54F);
         cv.drawText(ttl, LW / 2, land ? 51 : 57, tp);
         cv.restore();
+    }
+
+    /** Fixed home slot for a character; never changes during the video, so
+     *  nobody shifts or re-enters when another character starts speaking. */
+    private float homeX(int slot, int total) {
+        if (total <= 1) return LW / 2;
+        if (total == 2) return slot == 0 ? (land ? 430 : 240) : (land ? 850 : 500);
+        float margin = land ? 190 : 120;
+        return margin + slot * (LW - 2 * margin) / (total - 1);
     }
 
     private float mouthAt(float t, float[] env, float lt, float dur) {

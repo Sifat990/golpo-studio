@@ -9,7 +9,7 @@ AJAR="$SDK/platforms/android-34/android.jar"
 OUT="$HOME/workspace/your_files/golpo_studio/GolpoStudio.apk"
 rm -rf build && mkdir -p build/res build/classes
 "$BT/aapt2" compile --dir res -o build/res.zip
-"$BT/aapt2" link -o build/unsigned.apk -I "$AJAR" --manifest AndroidManifest.xml build/res.zip
+"$BT/aapt2" link -o build/unsigned.apk -I "$AJAR" --manifest AndroidManifest.xml -A assets build/res.zip
 find src -name '*.java' > build/sources.txt
 javac -encoding UTF-8 -source 8 -target 8 -cp "$AJAR" -d build/classes @build/sources.txt
 "$BT/d8" --lib "$AJAR" --output build/dex.zip $(find build/classes -name '*.class')

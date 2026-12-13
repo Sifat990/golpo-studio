@@ -48,8 +48,10 @@ public class MainActivity extends Activity {
     private List<Model.Line> curLines; private float[] curDurs; private float curTotal;
 
     private static String sampleScript() {
-        return Model.displayName(Model.CharType.DADU) + ": রাফি, আজ পুকুরপাড়ে যাবি নাকি?\n" +
-        Model.displayName(Model.CharType.RAFI) + ": হ্যাঁ দাদু, মাছ ধরতে যাব!\n" +
+        return Model.displayName(Model.CharType.DADU) + ": রাফি, গাছটা শুকিয়ে যাচ্ছে, পানি দিলি না কেন?\n" +
+        Model.displayName(Model.CharType.RAFI) + ": দাদু, খেলতে গিয়ে ভুলে গেছি। এখনই পানি দিচ্ছি।\n" +
+        Model.displayName(Model.CharType.DADU) + ": মনে রাখিস, যত্ন পেলেই ভালোবাসা বড় হয়।\n" +
+        Model.displayName(Model.CharType.RAFI) + ": ঠিক আছে দাদু, আজ থেকে প্রতিদিন যত্ন নেব।\n" +
         Model.displayName(Model.CharType.MA) + ": আগে পড়া শেষ কর, তারপর যাস।\n" +
         Model.displayName(Model.CharType.RAFI) + ": ঠিক আছে মা, এখনই পড়তে বসছি।\n" +
         Model.displayName(Model.CharType.DADU) + ": এই তো আমার লক্ষ্মী নাতি!\n" +

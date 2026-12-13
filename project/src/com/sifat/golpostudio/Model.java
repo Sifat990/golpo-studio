@@ -44,6 +44,9 @@ public class Model {
         public int scene = 0;              // v1.1 auto-detected scene for this line
         public String sfx = "";            // v1.1 auto sound effects (csv ids)
         public String ambience = "";       // v1.1 background sound for the scene
+        public String gesture = "explain"; // v1.5 dialogue-matched hand gesture
+        public String props = "";          // v1.5 story props on stage (csv ids, persist)
+        public String holdItem = "";       // v1.5 item in speaker's hand (mug/book/food…)
         public boolean clip = false;       // v1.1 ready-clip segment (not a dialogue)
         public float fixedDur = 0;         // clip segment duration (sec)
         public Line(CharType s, String t) { speaker = s; text = t; }
@@ -125,6 +128,7 @@ public class Model {
         if (out.isEmpty()) out.add(new Line(CharType.RAFI, "গল্প শুরু হোক।"));
         applyAgeProgression(out);
         applySceneAndSfx(out);
+        applyGestureAndProps(out);
         return out;
     }
 
@@ -358,6 +362,78 @@ public class Model {
             line.scene = cur;
             line.ambience = ambienceFor(cur);
             line.sfx = detectSfx(line.text);
+        }
+    }
+
+
+    // ---------- v1.5 dialogue gestures + story props ----------
+    /** Props named in the story appear on stage and STAY there (continuity):
+     *  গাছের কথা বললে চারা গাছ সামনে থাকবে, পানি দিলে বালতি/মগ আসবে.
+     *  A scene change clears old props (a sapling does not follow to hospital). */
+    static java.util.List<String> detectProps(String t) {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        if (hasAny(t,"চারা","গাছটা","গাছে পানি","গাছ শুক","গাছের যত্ন","গাছ লাগা","ছোট গাছ")) out.add("sapling");
+        else if (hasAny(t,"বড় গাছ","আম গাছ","কাঁঠাল গাছ","গাছতলা")) out.add("tree");
+        if (hasAny(t,"ফুলের টব","টবটা","টব ভেঙ","টবে")) out.add("pot");
+        if (hasAny(t,"বালতি")) out.add("bucket");
+        if (hasAny(t,"মগ","জগ","কলসি","পানির পাত্র")) out.add("mug");
+        // watering a plant implies the tools even if only পানি is said
+        if (hasAny(t,"পানি দি","পানি দে","পানি দিল","পানি দেব","পানি ঢাল","পানি দিচ্ছি","পানি দাও")
+                && (out.contains("sapling") || out.contains("pot") || hasAny(t,"গাছ","চারা","টব"))) {
+            if (!out.contains("bucket")) out.add("bucket");
+            if (!out.contains("mug")) out.add("mug");
+        }
+        if (hasAny(t,"বইটা","বই পড়","বই খুল","পড়তে বস","খাতা")) out.add("book");
+        if (hasAny(t,"টাকা","পয়সা")) out.add("money");
+        if (hasAny(t,"খাবার","ভাতের থালা","থালা","রুটি","আম খা","ফল খা")) out.add("food");
+        if (hasAny(t,"ফুলটা","ফুল দিল","গোলাপ")) out.add("flower");
+        if (hasAny(t,"বল খেল","ফুটবল","ক্রিকেট বল","বলটা")) out.add("ball");
+        if (hasAny(t,"ছাতা")) out.add("umbrella");
+        if (hasAny(t,"ব্যাগ","ঝুলি")) out.add("bag");
+        if (hasAny(t,"মোবাইল","ফোনে","ফোনটা")) out.add("phone");
+        if (hasAny(t,"চেয়ারে বস","চেয়ারটা")) out.add("chair");
+        if (hasAny(t,"সাইকেল")) out.add("bicycle");
+        if (hasAny(t,"হারিকেন","বাতি জ্বাল","প্রদীপ")) out.add("lamp");
+        return out;
+    }
+    /** Gesture that matches WHAT is being said, not random arm waving. */
+    static String detectGesture(Line line) {
+        String t = line.text;
+        if (!line.giveItem.isEmpty()) return "giving";
+        if (hasAny(t,"পানি দিচ্ছি","পানি দিলাম","পানি ঢালছি","পানি দেব","এখনই পানি")
+                && hasAny(t,"গাছ","চারা","টব","পানি")) return "watering";
+        if (hasAny(t,"দোয়া কর","দোয়া কর","হাত তুলে দোয়া","আল্লাহর কাছে","মোনাজাত")) return "praying";
+        if (hasAny(t,"বই পড়ছি","পড়ছি","পড়তে","বই খুল")) return "reading";
+        if (hasAny(t,"খাচ্ছি","খেয়ে নিই","ভাত খা","খাবার খা")) return "eating";
+        if (hasAny(t,"ফোনে কথা","মোবাইলে কথা","কল কর")) return "phone";
+        if (hasAny(t,"আসসালামু","সালাম দিল","হ্যালো","এই যে আমি")) return "wave";
+        if (hasAny(t,"হাহা","খুব খুশি","দারুণ","অভিনন্দন","সাব্বাশ")) return "clap";
+        if (hasAny(t,"ভয় পা","ভয় লাগ","ওরে বাবা","আশ্চর্য","অবাক","কী হলো!","কি হলো!")) return "surprised";
+        if (hasAny(t,"ভাবছি","চিন্তা কর","কী করি","কি করি","হুম")) return "thinking";
+        if (hasAny(t,"কথা দিলাম","প্রতিদিন যত্ন নেব","যত্ন নেব","আর ভুল হবে না","শপথ","ঠিক আছে দাদু","ঠিক আছে মা","ঠিক আছে বাবা")) return "promise";
+        if (hasAny(t,"কেন","ভুলে গেছ","ভুল কর","করলি না","দিলি না","করিস না","রাগ","বকা","শোনো বলছি")) return "scold";
+        if (hasAny(t,"দেখো","দেখ","ওই যে","ওখানে","এই যে","এদিকে","গাছটা","ওটা","সেটা দেখ")) return "point";
+        if (t.contains("?") || t.contains("？") || hasAny(t,"নাকি","কীভাবে","কিভাবে","কখন","কোথায়","কোথায়")) return "question";
+        if (hasAny(t,"মনে রাখ","শোন","জানিস","যত্ন পেলেই","ভালোবাসা","শেখ","বুঝলি","সত্যি কথা")) return "teach";
+        return "explain";
+    }
+    static void applyGestureAndProps(List<Line> lines) {
+        java.util.List<String> stage = new java.util.ArrayList<>();
+        int prevScene = -1;
+        for (Line line : lines) {
+            if (line.scene != prevScene) { stage.clear(); prevScene = line.scene; }
+            for (String prop : detectProps(line.text))
+                if (!stage.contains(prop)) stage.add(prop);
+            // keep the stage readable: newest 4 props
+            while (stage.size() > 4) stage.remove(0);
+            StringBuilder b = new StringBuilder();
+            for (String prop : stage) { if (b.length() > 0) b.append(","); b.append(prop); }
+            line.props = b.toString();
+            line.gesture = detectGesture(line);
+            line.holdItem = line.gesture.equals("watering") ? "mug"
+                    : line.gesture.equals("reading") ? "book"
+                    : line.gesture.equals("eating") ? "food"
+                    : line.gesture.equals("phone") ? "phone" : "";
         }
     }
 

@@ -85,6 +85,14 @@ public class Renderer {
         for (int sIdx = 0; sIdx < total; sIdx++) home[sIdx] = homeX(sIdx, total);
         int sSlot = 0;
         for(int i=0;i<order.size();i++) if(order.get(i).actorKey().equals(line.actorKey())) sSlot=i;
+        // v1.5 story props on stage + gesture direction (toward the prop
+        // being talked about, else toward the listener)
+        boolean propFocus = line.props.contains("sapling") || line.props.contains("pot")
+                || line.props.contains("tree");
+        int gestureDir = propFocus
+                ? (LW / 2 >= home[sSlot] ? 1 : -1)
+                : (total > 1 ? (home[sSlot] <= LW / 2 ? 1 : -1) : 1);
+        drawProps(cv, line, ground, cScale, t);
         // Non-speakers first (in slot order), speaker last / in front.
         for (int pass = 0; pass < 2; pass++) {
             for (int sIdx = 0; sIdx < total; sIdx++) {
@@ -147,6 +155,16 @@ public class Renderer {
                             && cc.get("beard").equals("None")) cc.set("beard","Moustache");
                     if (giving) { cc.set("giveItem", line.giveItem);
                         cc.set("giveDir", String.valueOf(giveDir)); }
+                    // v1.5 dialogue-matched gesture (speaker only)
+                    if (speaking) {
+                        cc.set("gesture", line.gesture);
+                        cc.set("gestureDir", String.valueOf(gestureDir));
+                        cc.set("holdItem", line.holdItem);
+                        if (line.gesture.equals("scold")) cc.set("expression","Angry");
+                        else if (line.gesture.equals("surprised")) cc.set("expression","Surprised");
+                        else if (line.gesture.equals("clap") || line.gesture.equals("wave")) cc.set("expression","Happy");
+                        else if (line.gesture.equals("thinking") || line.gesture.equals("question")) cc.set("expression","Thinking");
+                    }
                     new CharacterRenderer().draw(cv, x, ground,
                             cScale * (speaking ? 1.02f : 0.94f), cc,
                             speaking ? mouth : 0f, t, speaking, look);
@@ -154,10 +172,14 @@ public class Renderer {
                     drawCharacter(cv, x, ground,
                             cScale * aScale * (speaking ? 1f : 0.92f), order.get(sIdx).speaker,
                             speaking ? mouth : 0f, bob, look, speaking, t,
-                            age, giving, giveDir, line.giveItem);
+                            age, giving, giveDir, line.giveItem,
+                            speaking ? line.gesture : "idle", gestureDir,
+                            speaking ? line.holdItem : "");
                 }
             }
         }
+        if (line.gesture.equals("watering"))
+            drawWatering(cv, home[sSlot], ground, cScale, gestureDir, t);
         drawCaption(cv, line, lt / Math.max(0.1f, durs[idx]));
         // title pill (measured, centred)
         tp.setTypeface(fontBold != null ? fontBold : Typeface.DEFAULT_BOLD);
@@ -1641,7 +1663,8 @@ public class Renderer {
     private void drawCharacter(Canvas c, float cx, float ground, float sc,
                                Model.CharType type, float mouth, float bob,
                                int look, boolean speaking, float t,
-                               int age, boolean giving, int giveDir, String giveItem) {
+                               int age, boolean giving, int giveDir, String giveItem,
+                               String gesture, int gestureDir, String holdItem) {
         boolean child = age < 13, adult = age >= 20, mature = age >= 55, old = age >= 65;
         boolean female = type == Model.CharType.RIYA || type == Model.CharType.MA;
         coN(c, cx - 78 * sc, ground - 12 * sc, cx + 78 * sc, ground + 10 * sc, 0x2A000000);
@@ -1740,7 +1763,7 @@ public class Renderer {
             float sw = k == 0 ? swing : -swing;
             ex[k] = dir * 76; ey[k] = -248 + sw * 0.5f;
             hx[k] = dir * 84; hy[k] = -176 + sw;
-            if (speaking && k == 1 && !giving) { ex[k] = 84; ey[k] = -262; hx[k] = 102; hy[k] = -224 + sw; }
+            if (speaking && !giving) gestureArm(gesture, gestureDir, k, dir, t, ex, ey, hx, hy);
             if (giving && dir == giveDir) { ex[k] = dir * 96; ey[k] = -278; hx[k] = dir * 140; hy[k] = -266 + (float) Math.sin(t * 3) * 3; }
             limb(c, dir * 50, shY + 8, ex[k], ey[k], 30, 24, skin);
             limb(c, ex[k], ey[k], hx[k], hy[k], 23, 18, skin);
@@ -1768,11 +1791,15 @@ public class Renderer {
                 coN(c, hx[k] - 7, hy[k] - 15, hx[k] + 7, hy[k] - 1, skin);
             }
         }
-        if (type == Model.CharType.DADU) { // walking stick
+        if (type == Model.CharType.DADU && !speaking) { // walking stick (hands free to gesture)
             c.drawLine(-92, -196 + swing, -104, -6, stroke(0xFF7A4A2B, 7));
             c.drawArc(-112, -224 + swing, -74, -186 + swing, 90, 180, false, stroke(0xFF7A4A2B, 7));
         }
         if (giving) drawGiveItem(c, giveDir * 140, -258 + (float) Math.sin(t * 3) * 3, giveItem, giveDir);
+        if (speaking && !holdItem.isEmpty()) {
+            int hk = gestureDir > 0 ? 1 : 0;
+            drawHeldItem(c, hx[hk], hy[hk] + 8, holdItem, gestureDir, t);
+        }
 
         // outfit details
         switch (type) {
@@ -1965,9 +1992,15 @@ public class Renderer {
             // thick curved brow
             int browCol = type == Model.CharType.DADU ? 0xFFF2F2F2 : 0xFF1B1512;
             float by = speaking ? -424 : -420;
+            if ("surprised".equals(gesture) || "question".equals(gesture)) by -= 7;
             Path brow = new Path();
-            brow.moveTo(eyeX - 17, by + 4);
-            brow.quadTo(eyeX, by - 9, eyeX + 17, by + 2);
+            if ("scold".equals(gesture)) { // angry brows slant to centre
+                brow.moveTo(eyeX - 17, by - 4);
+                brow.lineTo(eyeX + (k == 0 ? 17 : -17), by + 9);
+            } else {
+                brow.moveTo(eyeX - 17, by + 4);
+                brow.quadTo(eyeX, by - 9, eyeX + 17, by + 2);
+            }
             c.drawPath(brow, stroke(browCol, 8));
         }
         if (type == Model.CharType.DAKTAR) { // thin glasses
@@ -2035,6 +2068,281 @@ public class Renderer {
         c.restore(); // character
     }
 
+
+
+    /** v1.5 hand positions per dialogue gesture. k: 0=left arm, 1=right arm.
+     *  Hands move WITH the words: explaining alternates both hands, scolding
+     *  wags a finger at the sapling, teaching raises one finger, watering
+     *  reaches forward-down holding the mug, promise = hand on chest… */
+    private void gestureArm(String g, int gDir, int k, float dir, float t,
+                            float[] ex, float[] ey, float[] hx, float[] hy) {
+        float ph = (float) Math.sin(t * 5.2f);
+        float ph2 = (float) Math.sin(t * 5.2f + Math.PI);
+        boolean main = (gDir > 0) == (k == 1); // arm toward prop/listener
+        switch (g) {
+            case "point":
+                if (main) { ex[k] = dir * 96; ey[k] = -300; hx[k] = dir * 142; hy[k] = -294 + ph * 4; }
+                break;
+            case "scold": // finger wagging at the other / the sapling
+                if (main) { ex[k] = dir * 92; ey[k] = -292; hx[k] = dir * 124; hy[k] = -318 + (float) Math.sin(t * 9) * 13; }
+                else { hx[k] = dir * 62; hy[k] = -208; ex[k] = dir * 84; ey[k] = -252; } // hand on hip
+                break;
+            case "teach": // one finger up, other hand explaining
+                if (main) { ex[k] = dir * 88; ey[k] = -286; hx[k] = dir * 84; hy[k] = -356 + ph * 6; }
+                else { ex[k] = dir * 84; ey[k] = -256; hx[k] = dir * 76; hy[k] = -218 + ph2 * 16; }
+                break;
+            case "question": // both palms up, shrug
+                ex[k] = dir * 86; ey[k] = -242; hx[k] = dir * 100; hy[k] = -268 + ph * 7;
+                break;
+            case "promise": // hand on chest
+                if (main) { ex[k] = dir * 78; ey[k] = -232; hx[k] = dir * 16; hy[k] = -272 + ph * 3; }
+                break;
+            case "thinking": // hand on chin
+                if (main) { ex[k] = dir * 74; ey[k] = -258; hx[k] = dir * 22; hy[k] = -340; }
+                else { ex[k] = dir * 80; ey[k] = -238; hx[k] = dir * 30; hy[k] = -216; }
+                break;
+            case "surprised": // hands to cheeks
+                ex[k] = dir * 92; ey[k] = -286; hx[k] = dir * 66; hy[k] = -362 + ph * 4;
+                break;
+            case "clap":
+                ex[k] = dir * 76; ey[k] = -250;
+                hx[k] = dir * (20 + Math.abs((float) Math.sin(t * 7)) * 26); hy[k] = -276;
+                break;
+            case "wave":
+                if (main) { ex[k] = dir * 86; ey[k] = -330; hx[k] = dir * 94 + (float) Math.sin(t * 8) * 16; hy[k] = -398; }
+                break;
+            case "praying": // palms together, raised
+                ex[k] = dir * 72; ey[k] = -236; hx[k] = dir * 15; hy[k] = -306 + ph * 3;
+                break;
+            case "reading": // both hands hold the book up
+                ex[k] = dir * 80; ey[k] = -228; hx[k] = dir * 44; hy[k] = -242 + ph * 3;
+                break;
+            case "eating":
+                if (main) { float bite = (float) Math.abs(Math.sin(t * 2.6f));
+                    ex[k] = dir * 82; ey[k] = -262; hx[k] = dir * (58 - bite * 34); hy[k] = -252 - bite * 88; }
+                else { ex[k] = dir * 80; ey[k] = -232; hx[k] = dir * 46; hy[k] = -240; }
+                break;
+            case "phone":
+                if (main) { ex[k] = dir * 88; ey[k] = -300; hx[k] = dir * 64; hy[k] = -392; }
+                else { ex[k] = dir * 84; ey[k] = -256; hx[k] = dir * 76; hy[k] = -218 + ph2 * 16; }
+                break;
+            case "watering": // reach forward-down, mug tilts over the sapling
+                if (main) { ex[k] = dir * 98; ey[k] = -262; hx[k] = dir * 132; hy[k] = -240 + ph * 5; }
+                else { ex[k] = dir * 72; ey[k] = -240; hx[k] = dir * 66; hy[k] = -206 + ph2 * 10; }
+                break;
+            default: // explain: both hands talk, alternating
+                ex[k] = dir * 86; ey[k] = -254;
+                hx[k] = dir * 80; hy[k] = -222 + (k == 1 ? ph : ph2) * 24;
+        }
+    }
+
+    /** Item held in the gesturing hand: mug (watering), book, plate, phone. */
+    private void drawHeldItem(Canvas c, float hx, float hy, String item, int dir, float t) {
+        if (item.equals("mug")) {
+            c.save(); c.translate(hx + dir * 14, hy + 6); c.rotate(dir * 38); // tilted, pouring
+            Path mug = new Path();
+            mug.moveTo(-24, -22); mug.lineTo(24, -22); mug.lineTo(19, 26); mug.lineTo(-19, 26); mug.close();
+            cf(c, mug, 0xFF29B6F6);
+            co(c, -24, -30, 24, -16, 0xFF81D4FA);
+            coN(c, -19, -27, 19, -19, 0xFF4FC3F7); // water surface
+            c.drawArc(dir > 0 ? 16 : -40, -16, dir > 0 ? 40 : -16, 18, dir > 0 ? -80 : 100, 160, false, stroke(COUT, 5));
+            c.restore();
+        } else if (item.equals("phone")) {
+            c.save(); c.translate(hx, hy); c.rotate(dir * -12);
+            c.drawRoundRect(-14, -30, 14, 30, 6, 6, fill(0xFF263238));
+            c.drawRoundRect(-14, -30, 14, 30, 6, 6, stroke(COUT, 3));
+            c.drawRoundRect(-10, -24, 10, 20, 3, 3, fill(0xFFB3E5FC));
+            c.restore();
+        } else if (item.equals("book") || item.equals("food")) {
+            drawGiveItem(c, dir * 10, hy - 6, item, dir);
+        }
+    }
+
+    /** v1.5 story props standing on the ground between the characters.
+     *  Sapling centre-stage (the story is about it), bucket beside it… */
+    private void drawProps(Canvas c, Model.Line line, float ground, float cScale, float t) {
+        if (line.props.isEmpty()) return;
+        float cx = LW / 2;
+        for (String prop : line.props.split(",")) {
+            if (prop.equals(line.holdItem) && !prop.equals("mug")) continue; // in hand
+            if (prop.equals(line.giveItem)) continue; // in giver's hand
+            float x = cx, sc = cScale;
+            switch (prop) {
+                case "sapling": x = cx; break;
+                case "tree": x = cx - 235 * cScale; break;
+                case "pot": x = cx - 105 * cScale; break;
+                case "bucket": x = cx + 118 * cScale; break;
+                case "mug": if (line.gesture.equals("watering")) continue; x = cx + 185 * cScale; break;
+                case "flower": x = cx - 165 * cScale; break;
+                case "ball": x = cx + 165 * cScale; break;
+                case "bag": x = cx - 185 * cScale; break;
+                case "chair": x = cx + 205 * cScale; break;
+                case "bicycle": x = cx - 215 * cScale; break;
+                case "umbrella": x = cx + 150 * cScale; break;
+                case "lamp": x = cx - 150 * cScale; break;
+                default: x = cx + 90 * cScale; // book/money/food/phone on ground
+            }
+            drawProp(c, prop, x, ground, sc, t);
+        }
+    }
+    private void drawProp(Canvas c, String prop, float x, float ground, float sc, float t) {
+        c.save(); c.translate(x, ground); c.scale(sc, sc);
+        coN(c, -52, -9, 52, 8, 0x2A000000);
+        switch (prop) {
+            case "sapling": { // চারা গাছ — wilting leaves perk up, gentle sway
+                float sway = (float) Math.sin(t * 1.7f) * 4;
+                co(c, -46, -26, 46, 4, 0xFF8D6E63); // soil mound
+                coN(c, -38, -24, 38, -8, 0xFF6D4C41);
+                for (int i = 0; i < 6; i++) cc(c, -30 + i * 12, -14 - (i % 2) * 6, 4, 0xFFA1887F);
+                Path trunk = new Path();
+                trunk.moveTo(-7, -18); trunk.quadTo(-3 + sway * 0.4f, -80, sway, -128);
+                trunk.lineTo(8 + sway, -128); trunk.quadTo(5, -80, 8, -18); trunk.close();
+                cf(c, trunk, 0xFF7A4A2B);
+                // branches + leaf clusters
+                c.drawLine(sway, -104, -44 + sway, -142, stroke(0xFF7A4A2B, 8));
+                c.drawLine(sway + 4, -116, 48 + sway, -150, stroke(0xFF7A4A2B, 8));
+                int[] greens = {0xFF43A047, 0xFF66BB6A, 0xFF2E7D32, 0xFF81C784};
+                float[][] blobs = {{-52,-156,34},{52,-164,36},{0,-196,42},{-30,-182,30},{34,-186,30},{2,-152,32}};
+                for (int i = 0; i < blobs.length; i++) {
+                    float bx = blobs[i][0] + sway, by = blobs[i][1], br = blobs[i][2];
+                    cc(c, bx, by, br, greens[i % greens.length]);
+                    coN(c, bx - br * 0.45f, by - br * 0.5f, bx + br * 0.1f, by - br * 0.05f, 0x55FFFFFF);
+                }
+                // little flowers/fruit dots
+                cc(c, -38 + sway, -168, 6, 0xFFF2C94C); cc(c, 44 + sway, -150, 6, 0xFFF2994A);
+                cc(c, 8 + sway, -204, 6, 0xFFF2C94C);
+                break;
+            }
+            case "tree": {
+                Path trunk = new Path();
+                trunk.moveTo(-16, 0); trunk.lineTo(-8, -190); trunk.lineTo(12, -190); trunk.lineTo(18, 0); trunk.close();
+                cf(c, trunk, 0xFF7A4A2B);
+                cc(c, -52, -252, 62, 0xFF2E7D32); cc(c, 56, -258, 66, 0xFF388E3C);
+                cc(c, 0, -310, 78, 0xFF43A047); cc(c, -6, -226, 58, 0xFF66BB6A);
+                for (int i = 0; i < 7; i++) cc(c, -62 + i * 20, -286 + (i % 3) * 30, 8, 0xFFE05252);
+                break;
+            }
+            case "pot": { // ফুলের টব
+                Path pot = new Path();
+                pot.moveTo(-40, -72); pot.lineTo(40, -72); pot.lineTo(30, -4); pot.lineTo(-30, -4); pot.close();
+                cf(c, pot, 0xFFC65D21);
+                c.drawRect(-46, -88, 46, -68, fill(0xFFA84E1B));
+                c.drawRect(-46, -88, 46, -68, stroke(COUT, 3));
+                co(c, -38, -96, 38, -78, 0xFF6D4C41);
+                c.drawLine(0, -88, 0, -140, stroke(0xFF2E7D32, 7));
+                cc(c, -26, -140, 20, 0xFF43A047); cc(c, 26, -146, 22, 0xFF66BB6A); cc(c, 0, -166, 24, 0xFF2E7D32);
+                for (int i = 0; i < 5; i++) cc(c, -30 + i * 15, -150 - (i % 2) * 14, 7, 0xFFE5487C);
+                break;
+            }
+            case "bucket": { // পানির বালতি, water shimmers
+                Path bk = new Path();
+                bk.moveTo(-42, -84); bk.lineTo(42, -84); bk.lineTo(34, -4); bk.lineTo(-34, -4); bk.close();
+                cf(c, bk, 0xFF26A69A);
+                c.drawLine(-38, -52, 38, -52, stroke(0xFF00897B, 6));
+                co(c, -44, -96, 44, -76, 0xFF4DB6AC);
+                coN(c, -38, -93, 38, -79, 0xFF4FC3F7);
+                float rip = (float) Math.sin(t * 3) * 4;
+                c.drawArc(-24 + rip, -92, 6 + rip, -80, 10, 160, false, stroke(0xFFFFFFFF, 3.5f));
+                c.drawArc(-42, -128, 42, -78, 180, 180, false, stroke(0xFF455A64, 5)); // handle
+                break;
+            }
+            case "mug": {
+                Path mug = new Path();
+                mug.moveTo(-24, -52); mug.lineTo(24, -52); mug.lineTo(19, -4); mug.lineTo(-19, -4); mug.close();
+                cf(c, mug, 0xFF29B6F6);
+                co(c, -24, -60, 24, -46, 0xFF81D4FA);
+                c.drawArc(16, -46, 42, -14, -80, 160, false, stroke(COUT, 5));
+                break;
+            }
+            case "flower": {
+                c.drawLine(0, -4, 0, -86, stroke(0xFF2E7D32, 7));
+                co(c, -30, -58, -2, -38, 0xFF43A047); co(c, 2, -70, 30, -50, 0xFF66BB6A);
+                for (int i = 0; i < 6; i++) { double a = i * Math.PI / 3;
+                    cc(c, (float) Math.cos(a) * 22, -104 + (float) Math.sin(a) * 22, 15, 0xFFE5487C); }
+                cc(c, 0, -104, 13, 0xFFF2C94C);
+                break;
+            }
+            case "ball": {
+                cc(c, 0, -42, 42, 0xFFFFFFFF);
+                cc(c, 0, -42, 15, 0xFF263238);
+                for (int i = 0; i < 5; i++) { double a = i * Math.PI * 2 / 5 + 0.5;
+                    cc(c, (float) Math.cos(a) * 34, -42 + (float) Math.sin(a) * 34, 10, 0xFF263238); }
+                break;
+            }
+            case "bag": {
+                c.drawRoundRect(-40, -92, 40, -4, 14, 14, fill(0xFF7B4FA6));
+                c.drawRoundRect(-40, -92, 40, -4, 14, 14, stroke(COUT, 3));
+                c.drawRoundRect(-26, -62, 26, -16, 10, 10, fill(0xFF9C6BC4));
+                c.drawArc(-24, -122, 24, -84, 180, 180, false, stroke(COUT, 7));
+                break;
+            }
+            case "chair": {
+                c.drawRect(-38, -150, -28, -4, fill(0xFF8D6E63));
+                c.drawRect(28, -150, 38, -4, fill(0xFF8D6E63));
+                c.drawRect(-42, -84, 42, -70, fill(0xFFA1887F));
+                c.drawRect(-38, -146, 38, -132, fill(0xFFA1887F));
+                c.drawRect(-38, -120, 38, -108, fill(0xFFA1887F));
+                c.drawRect(-42, -84, 42, -70, stroke(COUT, 3));
+                break;
+            }
+            case "bicycle": {
+                c.drawCircle(-52, -42, 42, stroke(0xFF263238, 6));
+                c.drawCircle(58, -42, 42, stroke(0xFF263238, 6));
+                c.drawLine(-52, -42, -6, -96, stroke(0xFFE53935, 7));
+                c.drawLine(-6, -96, 44, -98, stroke(0xFFE53935, 7));
+                c.drawLine(44, -98, 58, -42, stroke(0xFFE53935, 7));
+                c.drawLine(-6, -96, 6, -42, stroke(0xFFE53935, 7));
+                c.drawLine(6, -42, 58, -42, stroke(0xFFE53935, 7));
+                c.drawLine(-24, -104, 8, -104, stroke(0xFF263238, 8)); // seat
+                c.drawLine(44, -98, 38, -118, stroke(0xFF263238, 6));
+                c.drawLine(24, -120, 54, -120, stroke(0xFF263238, 6)); // handlebar
+                break;
+            }
+            case "umbrella": {
+                c.drawArc(-78, -196, 78, -76, 180, 180, true, fill(0xFFE53935));
+                c.drawArc(-78, -196, 78, -76, 180, 180, false, stroke(COUT, 3));
+                for (int i = -2; i <= 2; i++)
+                    c.drawLine(0, -196, i * 36, -140, stroke(0xFFB71C1C, 3.5f));
+                c.drawLine(0, -196, 0, -30, stroke(0xFF455A64, 6));
+                c.drawArc(-18, -48, 4, -22, 90, 180, false, stroke(0xFF455A64, 6));
+                break;
+            }
+            case "lamp": {
+                c.drawRoundRect(-30, -104, 30, -8, 10, 10, fill(0xFFFFC94D));
+                c.drawRoundRect(-30, -104, 30, -8, 10, 10, stroke(COUT, 3));
+                cc(c, 0, -56, 17, 0xFFFFF3C4);
+                c.drawArc(-22, -132, 22, -100, 180, 180, false, stroke(COUT, 6));
+                float glow = 0.10f + 0.04f * (float) Math.sin(t * 4);
+                coN(c, -64, -120, 64, 8, ((int) (glow * 255) << 24) | 0xFFD54F);
+                break;
+            }
+            case "book": drawGiveItem(c, 0, -44, "book", 1); break;
+            case "money": drawGiveItem(c, 0, -36, "money", 1); break;
+            case "food": drawGiveItem(c, 0, -30, "food", 1); break;
+            case "phone": drawHeldItem(c, 0, -40, "phone", 1, t); break;
+            default: drawGiveItem(c, 0, -40, "item", 1);
+        }
+        c.restore();
+    }
+
+    /** Water droplets arc from the tilted mug onto the sapling + splash rings. */
+    private void drawWatering(Canvas c, float speakerX, float ground, float cScale,
+                              int dir, float t) {
+        float sx = speakerX + dir * 150 * cScale, sy = ground - 226 * cScale;
+        float tx = LW / 2, ty = ground - 120 * cScale;
+        for (int i = 0; i < 14; i++) {
+            float f = ((t * 1.6f + i / 14f) % 1f);
+            float x = sx + (tx - sx) * f;
+            float y = sy + (ty - sy) * f - (float) Math.sin(f * Math.PI) * 26 * cScale;
+            circ(c, x, y, (3.5f + f * 2.5f) * cScale, 0xFF4FC3F7);
+        }
+        for (int i = 0; i < 3; i++) {
+            float f = ((t * 1.2f + i / 3f) % 1f);
+            c.drawOval(tx - (14 + f * 44) * cScale, ground - (16 + f * 10) * cScale,
+                    tx + (14 + f * 44) * cScale, ground - (4 + f * 4) * cScale,
+                    stroke(((int) ((1 - f) * 180) << 24) | 0x4FC3F7, 3.5f));
+        }
+    }
 
     /** v1.1 money / gift / book / food held in the giver's extended hand. */
     private void drawGiveItem(Canvas c, float hx, float hy, String item, int dir) {

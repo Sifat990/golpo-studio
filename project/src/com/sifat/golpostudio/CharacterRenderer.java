@@ -222,6 +222,35 @@ public class CharacterRenderer {
         if(pose.equals("Walking")||pose.equals("Running")){
             lHy=hipY-6+legSwing*0.7f; rHy=hipY-6-legSwing*0.7f; }
         if(speaking&&pose.equals("Idle")) rHy=hipY-34+armSwing;
+        // v1.5 dialogue-matched gesture (story speaker): hands follow the words
+        String gesture=cfg.get("gesture"); int gDir=cfg.getInt("gestureDir",1);
+        if(speaking&&!gesture.isEmpty()&&!gesture.equals("idle")){
+            float ph=(float)Math.sin(tt*4.6f), ph2=(float)Math.sin(tt*4.6f+Math.PI);
+            // main = arm toward prop/listener, other = far arm; coords rel. hipY/shY
+            float mHx,mHy,oHx,oHy;
+            switch(gesture){
+                case "point": mHx=118*bodyW;mHy=shY+22+ph*3;oHx=-72*bodyW;oHy=hipY-6;break;
+                case "scold": mHx=104*bodyW;mHy=shY-6+(float)Math.sin(tt*8)*11;oHx=-54*bodyW;oHy=hipY-38;break;
+                case "teach": mHx=72*bodyW;mHy=shY-78+ph*5;oHx=-66*bodyW;oHy=hipY-52+ph2*14;break;
+                case "question": mHx=86*bodyW;mHy=shY+6+ph*6;oHx=-86*bodyW;oHy=shY+6+ph*6;break;
+                case "promise": mHx=14;mHy=shY+34+ph*3;oHx=-72*bodyW;oHy=hipY-6;break;
+                case "thinking": mHx=20;mHy=shY-58;oHx=-30*bodyW;oHy=hipY-44;break;
+                case "surprised": mHx=58*bodyW;mHy=shY-72+ph*3;oHx=-58*bodyW;oHy=shY-72+ph*3;break;
+                case "clap": float gap=18+Math.abs((float)Math.sin(tt*6.2f))*22;
+                    mHx=gap;mHy=shY+30;oHx=-gap;oHy=shY+30;break;
+                case "wave": mHx=82*bodyW+(float)Math.sin(tt*7)*13;mHy=shY-96;oHx=-72*bodyW;oHy=hipY-6;break;
+                case "praying": mHx=13;mHy=shY+2+ph*3;oHx=-13;oHy=shY+2+ph*3;break;
+                case "reading": mHx=40*bodyW;mHy=hipY-66+ph*3;oHx=-40*bodyW;oHy=hipY-66+ph*3;break;
+                case "eating": float bite=(float)Math.abs(Math.sin(tt*2.3f));
+                    mHx=(50-bite*30)*bodyW;mHy=hipY-58-bite*76;oHx=-42*bodyW;oHy=hipY-62;break;
+                case "phone": mHx=56*bodyW;mHy=shY-84;oHx=-66*bodyW;oHy=hipY-52+ph2*14;break;
+                case "watering": mHx=112*bodyW;mHy=shY+44+ph*4;oHx=-58*bodyW;oHy=hipY-40+ph2*9;break;
+                default: // explain: both hands talk, alternating
+                    mHx=70*bodyW;mHy=hipY-56+ph*20;oHx=-70*bodyW;oHy=hipY-56+ph2*20;
+            }
+            if(gDir>0){rHx=mHx;rHy=mHy;lHx=oHx;lHy=oHy;}
+            else{lHx=-mHx;lHy=mHy;rHx=-oHx;rHy=oHy;}
+        }
         // v1.1 giver extends hand toward receiver holding money/item
         String giveItem=cfg.get("giveItem"); int giveDir=cfg.getInt("giveDir",1);
         boolean giving=!giveItem.isEmpty();
@@ -241,7 +270,7 @@ public class CharacterRenderer {
         }
         line(cv,lHx,lHy,lHx,lHy+16,skin,16); circ(cv,lHx,lHy+20,11,skin);
         line(cv,rHx,rHy,rHx,rHy+16,skin,16); circ(cv,rHx,rHy+20,11,skin);
-        if(hasFlag(cfg,"stick")&&!giving){
+        if(hasFlag(cfg,"stick")&&!giving&&!(speaking&&!cfg.get("gesture").isEmpty())){
             line(cv,lHx-4,lHy+8,lHx-10,-4,0xFF6D4C41,6);
             cv.drawArc(lHx-24,lHy-16,lHx+12,lHy+18,90,180,false,stroke(0xFF6D4C41,6)); }
         if(hasFlag(cfg,"book")&&!giving){
@@ -262,6 +291,27 @@ public class CharacterRenderer {
             else { cv.drawRoundRect(ix-25,iy-22,ix+25,iy+24,6,6,fill(0xFFE53935));
                 cv.drawRect(ix-29,iy-32,ix+29,iy-19,fill(0xFFC62828));
                 cv.drawRect(ix-5,iy-32,ix+5,iy+24,fill(0xFFFFD54F)); } }
+        // v1.5 held item in gesturing hand (mug/book/plate/phone)
+        String holdItem=cfg.get("holdItem");
+        if(speaking&&!holdItem.isEmpty()&&!giving){
+            float ix=gDir<0?lHx:rHx, iy=(gDir<0?lHy:rHy)+16;
+            if(holdItem.equals("mug")){ cv.save(); cv.translate(ix+gDir*12,iy); cv.rotate(gDir*38);
+                Path mug=new Path(); mug.moveTo(-22,-20); mug.lineTo(22,-20);
+                mug.lineTo(17,24); mug.lineTo(-17,24); mug.close();
+                cv.drawPath(mug,fill(0xFF29B6F6)); cv.drawPath(mug,stroke(0xFF26201C,3f));
+                oval(cv,-22,-28,22,-14,0xFF81D4FA); cv.restore(); }
+            else if(holdItem.equals("phone")){ cv.save(); cv.translate(ix,iy-14); cv.rotate(gDir*-12);
+                cv.drawRoundRect(-13,-28,13,28,6,6,fill(0xFF263238));
+                cv.drawRoundRect(-9,-22,9,18,3,3,fill(0xFFB3E5FC)); cv.restore(); }
+            else if(holdItem.equals("book")){
+                cv.drawRoundRect(-30,iy-30,30,iy+30,5,5,fill(0xFF1565C0));
+                cv.drawRoundRect(-30,iy-30,30,iy+30,5,5,stroke(0xFF26201C,3f));
+                cv.drawRect(-24,iy-24,24,iy+24,fill(0xFFFFFFFF));
+                line(cv,0,iy-24,0,iy+24,0xFF90A4AE,3); }
+            else if(holdItem.equals("food")){
+                cv.drawArc(ix-32,iy-14,ix+32,iy+24,0,180,true,fill(0xFF8D6E63));
+                oval(cv,ix-32,iy-20,ix+32,iy-6,0xFFFFFFFF); }
+        }
         if(!cfg.get("watch").equals("None")) circ(cv,rHx,rHy+8,10,0xFFFFC94D);
         if(!cfg.get("jewelry").equals("None")){ circ(cv,lHx,lHy+14,9,0xFFFFC94D);
             circ(cv,rHx,rHy+14,9,0xFFFFC94D); }

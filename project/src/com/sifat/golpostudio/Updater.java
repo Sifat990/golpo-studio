@@ -74,13 +74,16 @@ public final class Updater {
         return r;
     }
 
-    /** One pass over the three routes; null if all fail. */
+    /** One pass over the three routes; returns the HIGHEST version any
+     *  route reports (a stale CDN cache must not hide a newer release),
+     *  or null if all fail. */
     private static String[] fetchPass(int connectMs, int readMs) {
-        String[] r = fetchVersionJson(JSDELIVR_URL, connectMs, readMs);
-        if (r != null) return r;
-        r = fetchVersionJson(RAW_URL, connectMs, readMs);
-        if (r != null) return r;
-        return fetchApiLatest(connectMs, readMs);
+        String[] best = fetchVersionJson(JSDELIVR_URL, connectMs, readMs);
+        String[] r = fetchVersionJson(RAW_URL, connectMs, readMs);
+        if (r != null && (best == null || isNewerVersion(r[0], best[0]))) best = r;
+        r = fetchApiLatest(connectMs, readMs);
+        if (r != null && (best == null || isNewerVersion(r[0], best[0]))) best = r;
+        return best;
     }
 
     /** Routes 1+2: a version.json of the form {"version":"X","apk":"url"}. */

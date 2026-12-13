@@ -56,6 +56,7 @@ public class CharacterRenderer {
         float hScale=cfg.getInt("height",100)/100f;
         float bodyW=cfg.get("bodyShape").equals("Slim")?0.82f:cfg.get("bodyShape").equals("Chubby")?1.22f:1f;
         float prop=cfg.get("proportions").equals("Chibi")?1.25f:cfg.get("proportions").equals("Tall")?0.85f:1f;
+        if(cfg.getInt("age",25)<13) prop*=1.16f; // child: bigger head
         float bodyMove=cfg.getInt("bodyMove",50)/100f, handMove=cfg.getInt("handMove",60)/100f;
         float legMove=cfg.getInt("legMove",50)/100f, headMove=cfg.getInt("headMove",50)/100f;
         float bob=(float)Math.abs(Math.sin(tt*(speaking?2.2:1.8)))*4*bodyMove;
@@ -76,7 +77,8 @@ public class CharacterRenderer {
         // shadow
         oval(cv,-95,-14,95,10,0x33000000);
         int skin=skinOf(cfg.get("skin"));
-        int hairCol=colorOf(cfg.get("hairColor"),0xFF2B211C);
+        int age=cfg.getInt("age",25);
+        int hairCol=age>=65?0xFFECEFF1:colorOf(cfg.get("hairColor"),0xFF2B211C); // v1.1 grey in old age
         boolean female=cfg.get("gender").equals("Female");
         boolean back=view.equals("Back"), side=view.equals("Side");
         float faceShift=view.equals("Three-quarter")?10:side?26:0;
@@ -143,10 +145,26 @@ public class CharacterRenderer {
         if(pose.equals("Walking")||pose.equals("Running")){
             lHy=hipY-6+legSwing*0.7f; rHy=hipY-6-legSwing*0.7f; }
         if(speaking&&pose.equals("Idle")) rHy=hipY-34+armSwing;
+        // v1.1 giver extends hand toward receiver holding money/item
+        String giveItem=cfg.get("giveItem"); int giveDir=cfg.getInt("giveDir",1);
+        boolean giving=!giveItem.isEmpty();
+        if(giving){ if(giveDir<0){lHx=-118*bodyW;lHy=shY+34;} else {rHx=118*bodyW;rHy=shY+34;} }
         line(cv,-48*bodyW,shY+10,lHx,lHy,topCol,21);
         line(cv,lHx,lHy,lHx,lHy+16,skin,16); circ(cv,lHx,lHy+20,11,skin);
         line(cv,48*bodyW,shY+10,rHx,rHy,topCol,21);
         line(cv,rHx,rHy,rHx,rHy+16,skin,16); circ(cv,rHx,rHy+20,11,skin);
+        if(giving){ float ix=giveDir<0?lHx:rHx, iy=(giveDir<0?lHy:rHy)+18;
+            if(giveItem.equals("money")){ cv.save(); cv.translate(ix,iy); cv.rotate(giveDir*-8);
+                cv.drawRoundRect(-34,-20,34,20,5,5,fill(0xFF43A047));
+                cv.drawRoundRect(-34,-20,34,20,5,5,stroke(0xFF1B5E20,3));
+                circ(cv,0,0,12,0xFFC8E6C9); circ(cv,0,0,7,0xFF66BB6A); cv.restore(); }
+            else if(giveItem.equals("book")){ cv.drawRoundRect(ix-22,iy-28,ix+22,iy+28,5,5,fill(0xFF1565C0));
+                cv.drawRect(ix-16,iy-22,ix+16,iy+22,fill(0xFFFFFFFF)); }
+            else if(giveItem.equals("food")){ cv.drawArc(ix-32,iy-14,ix+32,iy+24,0,180,true,fill(0xFF8D6E63));
+                oval(cv,ix-32,iy-20,ix+32,iy-6,0xFFFFFFFF); }
+            else { cv.drawRoundRect(ix-25,iy-22,ix+25,iy+24,6,6,fill(0xFFE53935));
+                cv.drawRect(ix-29,iy-32,ix+29,iy-19,fill(0xFFC62828));
+                cv.drawRect(ix-5,iy-32,ix+5,iy+24,fill(0xFFFFD54F)); } }
         if(!cfg.get("watch").equals("None")) circ(cv,rHx,rHy+8,10,0xFFFFC94D);
         if(!cfg.get("jewelry").equals("None")){ circ(cv,lHx,lHy+14,9,0xFFFFC94D);
             circ(cv,rHx,rHy+14,9,0xFFFFC94D); }
@@ -273,6 +291,11 @@ public class CharacterRenderer {
         if(cfg.get("nose").equals("Pointed"))
             line(cv,shift,4,shift+10*noseS,20,0xFFD89A6A,4);
         else cv.drawArc(shift-6*noseS,6,shift+8*noseS,26,300,120,false,stroke(0xFFD89A6A,4));
+        if(cfg.getInt("age",25)>=55){ int wr=0x553E2723; // v1.1 wrinkles
+            line(cv,shift-30,-38,shift+30,-38,wr,3.5f);
+            line(cv,shift-26,-29,shift+26,-29,wr,3);
+            cv.drawArc(shift-32,24,shift-10,50,90,90,false,stroke(wr,3.5f));
+            cv.drawArc(shift+10,24,shift+32,50,0,90,false,stroke(wr,3.5f)); }
         // tears
         if(expr.equals("Crying")){
             circ(cv,-26+shift,18+((t*40)%26),5,0xFF64B5F6);

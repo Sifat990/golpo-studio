@@ -78,3 +78,26 @@ minSdk 24 / targetSdk 34, own keystore (`project/golpo.keystore`, passwords in `
   Preview + MP4 Export with lip-sync.
 - Storage: local JSON in app private files (Room unavailable in manual
   no-AndroidX pipeline). No server.
+
+## v1.1 — Age progression + auto scene + sound + ready clip
+- **Age progression (Cartoon Studio v5.3-এর মতো)**: script-এ "বিশ বছর পর / ২০ বছর পরে /
+  অনেক বছর পর / বছর পেরোলে" লিখলেই সব character বয়সে বাড়ে — ছোট রাফি লম্বা বড় হয়
+  (shorts ছেড়ে long pants, গোঁফ), "বৃদ্ধ হলে / চুল পেকে" লিখলে চুল-দাড়ি পাকে, বলিরেখা,
+  চশমা, হালকা কুঁজো ভাব। "বড় হয়ে" লিখলে প্রাপ্তবয়স্ক, "ছোটবেলায়" লিখলে ছোট। Time-skip
+  লাইনে "⏳ ২০ বছর পর" badge আসে। যে বলছে সে পর্দায় সামনে থাকে (আগের মতোই)।
+  টাকা/উপহার/বই/খাবার দিলে যে দিচ্ছে সে হাত বাড়িয়ে জিনিসটা ধরে থাকে।
+  Custom/pack character-ও বয়সে বাড়ে (height, grey hair/beard, wrinkles), identity একই থাকে।
+- **Auto scene**: গল্পের শব্দ থেকে প্রতি লাইনে scene নিজে বদলায় — হাসপাতাল/ডাক্তার/রোগী →
+  হাসপাতাল, শহর/ঢাকা/বাস/জ্যাম → শহর, মসজিদ/আজান/ইতিহাস/রাজা → ইতিহাস, বাজার/দোকান →
+  বাজার, পুকুর/মাছ → পুকুরপাড়, ঘরে/রান্না → ঘর, গ্রাম/ক্ষেত/স্কুল → গ্রাম। নতুন আঁকা
+  scene: হাসপাতাল (bed, IV, heart monitor), শহর (building, চলন্ত bus, traffic light),
+  ইতিহাস (মসজিদের গম্বুজ-মিনার, দুর্গের দেয়াল, খেজুর গাছ)। Manual scene picker override হিসেবে আছে।
+- **Sound effects**: built-in synthesized library (original, ফোনেই তৈরি) — বৃষ্টি, পাখি,
+  বাজার, ট্রাফিক, পানি, হাসপাতাল ambience + দরজা, ঘণ্টা, হাসি, কান্না, পায়ের শব্দ,
+  টাকার শব্দ, পানির ছিটা, বজ্র, কুকুর, বিড়াল, হর্ন। Auto mode-এ scene + script-এর শব্দ
+  থেকে নিজে আসে, manual picker-ও আছে, voice-এর নিচে volume duck হয়। Preview + export
+  দুটোতেই mix থাকে।
+- **Ready clip upload**: নিজের video clip import করে trim (শুরু + কত sec, সর্বোচ্চ 15 sec)
+  আর কোন লাইনের আগে বসবে বেছে নেওয়া যায়; clip timeline-এ full-frame চলে, তার audio-ও
+  mix হয়, voice clip-এর সময় থেমে পরে আবার শুরু হয়। Preview + export দুটোতেই।
+- Sample script-এই বিশ বছর পর + টাকা দেওয়ার উদাহরণ আছে।

@@ -13,15 +13,25 @@ public class Exporter {
     public static File export(File dir, List<Model.Line> lines, float[] durs, float total,
                               float[] envelope, int scene, AudioUtil.Pcm pcm,
                               int format, Typeface fontRegular, Typeface fontBold,
+                              String sfxMode, ClipUtil.Clip clip,
                               Progress prog) throws Exception {
         File vTmp = new File(dir, "tmp_video.mp4");
-        encodeVideo(vTmp, lines, durs, total, envelope, scene, format, fontRegular, fontBold, prog);
+        encodeVideo(vTmp, lines, durs, total, envelope, scene, format, fontRegular, fontBold, clip, prog);
         File out = new File(dir, "GolpoStudio_" + (format == 1 ? "16x9_" : "9x16_")
                 + System.currentTimeMillis() + ".mp4");
-        if (pcm != null) {
-            prog.on(92, "Voice যোগ হচ্ছে…");
+        // v1.1 mixed audio: voice + auto/manual SFX (ducked) + ready-clip audio
+        float clipStart = -1, clipDur = 0; float acc2 = 0;
+        for (int i = 0; i < lines.size(); i++) {
+            if (lines.get(i).clip) { clipStart = acc2; clipDur = durs[i]; }
+            acc2 += durs[i];
+        }
+        AudioUtil.Pcm mixed = SfxEngine.mix(lines, durs, total, pcm,
+                sfxMode != null ? sfxMode : "auto",
+                clip != null ? clip.audio : null, clipStart, clipDur);
+        if (mixed != null) {
+            prog.on(92, "Voice + sound যোগ হচ্ছে…");
             File aTmp = new File(dir, "tmp_audio.m4a");
-            AudioUtil.encodeAac(pcm, aTmp);
+            AudioUtil.encodeAac(mixed, aTmp);
             remux(vTmp, aTmp, out);
             aTmp.delete();
         } else {
@@ -35,6 +45,7 @@ public class Exporter {
     private static void encodeVideo(File out, List<Model.Line> lines, float[] durs, float total,
                                     float[] envelope, int scene, int format,
                                     Typeface fontRegular, Typeface fontBold,
+                                    ClipUtil.Clip clip,
                                     Progress prog) throws Exception {
         final int W = Model.FORMAT_SIZE[format][0], H = Model.FORMAT_SIZE[format][1], FPS = 30;
         MediaFormat fmt = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, W, H);
@@ -49,6 +60,7 @@ public class Exporter {
         int track = -1; boolean started = false;
         Renderer renderer = new Renderer();
         renderer.fontRegular = fontRegular; renderer.fontBold = fontBold;
+        if (clip != null) { renderer.clipFrames = clip.frames; renderer.clipFps = clip.fps; }
         Bitmap bmp = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888);
         Canvas cv = new Canvas(bmp);
         int[] pixels = new int[W * H];

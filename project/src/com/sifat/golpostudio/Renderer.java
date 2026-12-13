@@ -7,12 +7,17 @@ import java.util.List;
  *  v0.4: 9:16 (720x1280) AND 16:9 (1280x720) layouts, high-quality layered
  *  scenes (depth, atmospheric light, detailed trees), selectable Bengali font.
  *  v0.5: a character walks in ONLY on first appearance and then stays on
- *  stage at a fixed home slot — never re-enters from the side on later lines. */
+ *  stage at a fixed home slot — never re-enters from the side on later lines.
+ *  v1.1: age progression — time-skip lines age everyone (child taller/adult,
+ *  grey hair+beard+wrinkles when old), giver extends hand with money/item,
+ *  speaker always stays on screen in front. */
 public class Renderer {
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint tp = new Paint(Paint.ANTI_ALIAS_FLAG);
     private static final int OUT = 0x55331F14; // soft warm outline
     public Typeface fontRegular, fontBold; // selected Bengali font (v0.4)
+    public java.util.List<Bitmap> clipFrames; // v1.1 ready-clip frames
+    public float clipFps = 8;
     private float LW = 720, LH = 1280;     // logical canvas size
     private boolean land = false;
 
@@ -25,14 +30,30 @@ public class Renderer {
         cv.translate((W - LW * s) / 2f, (H - LH * s) / 2f);
         cv.scale(s, s);
         cv.clipRect(0, 0, LW, LH);
-        drawScene(cv, scene, t);
         float acc = 0; int idx = lines.size() - 1; float lt = 0;
         for (int i = 0; i < lines.size(); i++) {
             if (t < acc + durs[i]) { idx = i; lt = t - acc; break; }
             acc += durs[i]; lt = durs[i];
         }
         Model.Line line = lines.get(idx);
-        float mouth = mouthAt(t, envelope, lt, durs[idx]);
+        // v1.1 scene auto-adds from the story per line; manual picker overrides
+        drawScene(cv, scene >= 0 ? scene : line.scene, t);
+        if (line.clip) { // v1.1 ready clip fills the frame at its timeline slot
+            if (clipFrames != null && !clipFrames.isEmpty()) {
+                int fi = Math.min(clipFrames.size() - 1, Math.max(0, (int) (lt * clipFps)));
+                Bitmap bmp = clipFrames.get(fi);
+                float sc2 = Math.max(LW / bmp.getWidth(), LH / bmp.getHeight());
+                float dw = bmp.getWidth() * sc2, dh = bmp.getHeight() * sc2;
+                cv.drawBitmap(bmp, null, new RectF((LW - dw) / 2, (LH - dh) / 2,
+                        (LW + dw) / 2, (LH + dh) / 2), p);
+            }
+            drawCaption(cv, line, lt / Math.max(0.1f, durs[idx]));
+            cv.restore();
+            return;
+        }
+        float mouthT = t; // voice pauses during ready-clip segment
+        { float a2 = 0; for (int i = 0; i < idx; i++) { if (lines.get(i).clip) mouthT -= durs[i]; a2 += durs[i]; } }
+        float mouth = mouthAt(Math.max(0, mouthT), envelope, lt, durs[idx]);
         float ground = land ? 612 : 1010;
         float cScale = land ? 0.80f : 1.0f;
         // Stage model (v0.5 bug fix): every character has ONE fixed home slot
@@ -49,6 +70,7 @@ public class Renderer {
         java.util.List<Float> firstStart = new java.util.ArrayList<>();
         float lineStart = 0;
         for (int i = 0; i < lines.size(); i++) {
+            if (lines.get(i).clip) { lineStart += durs[i]; continue; }
             boolean seen=false;
             for(Model.Line o:order) if(o.actorKey().equals(lines.get(i).actorKey())) seen=true;
             if (!seen) {
@@ -95,6 +117,13 @@ public class Renderer {
                     }
                     look = target > home[sIdx] ? 1 : (target < home[sIdx] ? -1 : 0);
                 }
+                // v1.1 age of THIS actor on THIS line (time-skip snapshot)
+                Integer ageObj = line.ages.get(order.get(sIdx).actorKey());
+                int age = ageObj != null ? ageObj : 25;
+                float aScale = age < 13 ? 0.78f : age < 20 ? 0.90f
+                        : age >= 65 ? 0.94f : age >= 55 ? 0.98f : 1f;
+                boolean giving = order.get(sIdx).actorKey().equals(line.giveActorKey);
+                int giveDir = look != 0 ? look : (home[sIdx] <= LW / 2 ? 1 : -1);
                 if (order.get(sIdx).custom != null) {
                     // v1.0 rigged Character Creator / pack character.
                     // Story view is front/three-quarter; turnaround preview
@@ -103,12 +132,26 @@ public class Renderer {
                     if (cc.get("view").equals("Turnaround") || cc.get("view").equals("Back")
                             || cc.get("view").equals("Side")) cc.set("view","Front");
                     if (cc.get("pose").equals("Sleeping")) cc.set("pose","Idle");
+                    // v1.1 age the rigged character, identity otherwise unchanged
+                    cc.set("age", String.valueOf(age));
+                    int baseH = cc.getInt("height", 100);
+                    cc.set("height", String.valueOf(Math.round(baseH * aScale
+                            / (order.get(sIdx).custom.getInt("age",25) < 13 ? 0.78f : 1f))));
+                    if (age >= 65) { cc.set("hairColor","Grey"); cc.set("brow","Grey");
+                        if (cc.get("gender").equals("Male") && cc.get("beard").equals("None"))
+                            cc.set("beard","Grey Full Beard"); }
+                    else if (age >= 20 && cc.get("gender").equals("Male")
+                            && cc.get("beard").equals("None")) cc.set("beard","Moustache");
+                    if (giving) { cc.set("giveItem", line.giveItem);
+                        cc.set("giveDir", String.valueOf(giveDir)); }
                     new CharacterRenderer().draw(cv, x, ground,
                             cScale * (speaking ? 1.02f : 0.94f), cc,
                             speaking ? mouth : 0f, t, speaking, look);
                 } else {
-                    drawCharacter(cv, x, ground, cScale * (speaking ? 1f : 0.92f), order.get(sIdx).speaker,
-                            speaking ? mouth : 0f, bob, look, speaking, t);
+                    drawCharacter(cv, x, ground,
+                            cScale * aScale * (speaking ? 1f : 0.92f), order.get(sIdx).speaker,
+                            speaking ? mouth : 0f, bob, look, speaking, t,
+                            age, giving, giveDir, line.giveItem);
                 }
             }
         }
@@ -122,6 +165,15 @@ public class Renderer {
         cv.drawRoundRect(LW / 2 - tw / 2, 16, LW / 2 + tw / 2, land ? 64 : 70, 26, 26, p);
         tp.setColor(0xFFFFD54F);
         cv.drawText(ttl, LW / 2, land ? 51 : 57, tp);
+        if (!line.timeLabel.isEmpty()) { // v1.1 time-skip badge
+            tp.setTextSize(land ? 26 : 29);
+            float bw = tp.measureText(line.timeLabel) + 48;
+            float by = land ? 74 : 82;
+            p.setStyle(Paint.Style.FILL); p.setColor(0xE6FF8F00);
+            cv.drawRoundRect(LW / 2 - bw / 2, by, LW / 2 + bw / 2, by + 46, 23, 23, p);
+            tp.setColor(0xFFFFFFFF);
+            cv.drawText(line.timeLabel, LW / 2, by + 33, tp);
+        }
         cv.restore();
     }
 
@@ -608,6 +660,153 @@ public class Renderer {
                 }
                 break;
             }
+
+            case 4: { // ---- hospital interior (auto: হাসপাতাল/ডাক্তার) ----
+                float floorY = LH * 0.70f;
+                gradRect(c, 0, 0, LW, floorY, 0xFFE8F4F1, 0xFFC9E4DC);
+                gradRect(c, 0, floorY, LW, LH, 0xFFB9CFC9, 0xFF7E9A94);
+                for (int i = 0; i < 6; i++) line(c, 0, floorY + (LH - floorY) * i / 6f, LW, floorY + (LH - floorY) * i / 6f, 0xFF6E8A84, 3);
+                // red cross sign
+                gradRound(c, LW * 0.42f, LH * 0.06f, LW * 0.58f, LH * 0.06f + LW * 0.16f, 18, 0xFFFFFFFF, 0xFFE0E0E0);
+                rect(c, LW * 0.485f, LH * 0.06f + LW * 0.025f, LW * 0.515f, LH * 0.06f + LW * 0.135f, 0xFFE53935);
+                rect(c, LW * 0.445f, LH * 0.06f + LW * 0.065f, LW * 0.555f, LH * 0.06f + LW * 0.095f, 0xFFE53935);
+                // window + curtain
+                float wx = LW * 0.05f, wy = LH * 0.14f, ww = LW * 0.24f, wh = LH * 0.30f;
+                gradRect(c, wx, wy, wx + ww, wy + wh, 0xFFB3E5FC, 0xFFE1F5FE);
+                c.drawRect(wx, wy, wx + ww, wy + wh, stroke(0xFF78909C, 8));
+                line(c, wx + ww / 2, wy, wx + ww / 2, wy + wh, 0xFF78909C, 5);
+                rect(c, wx - 8, wy - 14, wx + ww + 8, wy + 12, 0xFF26A69A);
+                // heart monitor with animated trace
+                float mx = LW * 0.72f, my = LH * 0.16f, mw = LW * 0.23f, mh = LH * 0.15f;
+                gradRound(c, mx, my, mx + mw, my + mh, 14, 0xFF263238, 0xFF102027);
+                Path ecg = new Path(); float base = my + mh * 0.55f;
+                ecg.moveTo(mx + 10, base);
+                for (int i = 1; i <= 12; i++) {
+                    float ex = mx + 10 + (mw - 20) * i / 12f;
+                    float ey = base - ((i + (int) (t * 3)) % 4 == 2 ? mh * 0.34f : (i % 4 == 3 ? -mh * 0.14f : 0));
+                    ecg.lineTo(ex, ey);
+                }
+                c.drawPath(ecg, stroke(0xFF69F0AE, 4.5f));
+                circ(c, mx + mw - 18, my + 18, 6, ((int) (t * 2) % 2 == 0) ? 0xFFFF5252 : 0xFF7A1F1F);
+                // beds both sides + IV stand
+                for (int k = 0; k < 2; k++) {
+                    float bx = k == 0 ? LW * 0.03f : LW * 0.68f, by = floorY - LH * 0.035f, bw = LW * 0.29f;
+                    gradRound(c, bx, by - 34, bx + bw, by + 16, 12, 0xFFFFFFFF, 0xFFCFD8DC);
+                    gradRound(c, bx + 8, by - 52, bx + bw * 0.34f, by - 26, 10, 0xFFFFFFFF, 0xFFE3F2FD);
+                    gradRound(c, bx + bw * 0.30f, by - 40, bx + bw - 6, by + 8, 10, 0xFF4FC3F7, 0xFF0288D1);
+                    rect(c, bx + 14, by + 16, bx + 26, by + 58, 0xFF78909C);
+                    rect(c, bx + bw - 26, by + 16, bx + bw - 14, by + 58, 0xFF78909C);
+                    rect(c, bx - 6, by - 66, bx + 4, by + 30, 0xFF90A4AE);
+                }
+                float ivx = LW * 0.64f;
+                line(c, ivx, floorY - LH * 0.30f, ivx, floorY + 40, 0xFF78909C, 6);
+                gradRound(c, ivx - 20, floorY - LH * 0.30f, ivx + 20, floorY - LH * 0.30f + 62, 12, 0xCCB3E5FC, 0xCC81D4FA);
+                c.drawArc(ivx - 20, floorY - LH * 0.30f + 62, ivx + 26, floorY - LH * 0.10f, 0, 120, false, stroke(0xFF90A4AE, 3.5f));
+                break;
+            }
+            case 5: { // ---- city (auto: শহর/ঢাকা/ট্রাফিক) ----
+                gradRect(c, 0, 0, LW, HZ + 60, 0xFF64B5F6, 0xFFD6EEFA);
+                sunGlow(c, LW * 0.86f, 104, 44, t);
+                cloud(c, LW * 0.05f, 80, 0.9f, t); cloud(c, LW * 0.45f, 52, 0.7f, t);
+                // skyline layers
+                int[] cols = {0xFF90A4AE, 0xFF78909C, 0xFF607D8B, 0xFF546E7A};
+                for (int layer = 0; layer < 2; layer++) {
+                    float baseY = HZ + 56 - layer * 26;
+                    for (int i = 0; i < 7; i++) {
+                        float bw = LW * (0.13f + ((i * 37 + layer * 13) % 5) * 0.012f);
+                        float bx = LW * (i / 7f) + layer * 26 - 10;
+                        float bh = LH * (0.20f + ((i * 53 + layer * 29) % 7) * 0.028f) + layer * 30;
+                        gradRect(c, bx, baseY - bh, bx + bw, baseY, cols[(i + layer) % 4], shade(cols[(i + layer) % 4], 0.75f));
+                        for (int wy2 = 0; wy2 < 6; wy2++) for (int wx2 = 0; wx2 < 3; wx2++)
+                            if ((i * 7 + wy2 * 3 + wx2 + layer) % 3 != 0)
+                                rect(c, bx + 10 + wx2 * bw / 3.4f, baseY - bh + 16 + wy2 * bh / 7f,
+                                        bx + 10 + wx2 * bw / 3.4f + bw * 0.17f, baseY - bh + 16 + wy2 * bh / 7f + bh * 0.07f,
+                                        ((i + wy2 + wx2) % 4 == 0) ? 0xFFFFF59D : 0xFFB3E5FC);
+                    }
+                }
+                // road + pavement
+                gradRect(c, 0, HZ + 52, LW, LH, 0xFF9E9E9E, 0xFF616161);
+                gradRect(c, 0, HZ + 52, LW, HZ + LH * 0.10f, 0xFFBDBDBD, 0xFF9E9E9E);
+                for (float x = 10; x < LW; x += 92)
+                    gradRound(c, x, LH * 0.80f, x + 52, LH * 0.80f + 12, 6, 0xFFFFFFFF, 0xFFE0E0E0);
+                // bus passing (animated)
+                float busX = ((t * 70) % (LW + 460)) - 380, busY = HZ + LH * 0.13f;
+                gradRound(c, busX, busY, busX + 330, busY + 118, 22, 0xFF26A69A, 0xFF00695C);
+                for (int i = 0; i < 5; i++) gradRound(c, busX + 18 + i * 62, busY + 18, busX + 66 + i * 62, busY + 62, 8, 0xFFB3E5FC, 0xFF81D4FA);
+                rect(c, busX, busY + 76, busX + 330, busY + 90, 0xFFFFD54F);
+                circ(c, busX + 62, busY + 118, 27, 0xFF263238); circ(c, busX + 62, busY + 118, 12, 0xFFB0BEC5);
+                circ(c, busX + 268, busY + 118, 27, 0xFF263238); circ(c, busX + 268, busY + 118, 12, 0xFFB0BEC5);
+                // traffic light
+                float tx = LW * 0.90f;
+                line(c, tx, HZ + LH * 0.28f, tx, HZ - LH * 0.02f, 0xFF37474F, 9);
+                gradRound(c, tx - 24, HZ - LH * 0.16f, tx + 24, HZ - LH * 0.015f, 12, 0xFF263238, 0xFF102027);
+                int phase = (int) (t / 2.2f) % 3;
+                circ(c, tx, HZ - LH * 0.125f, 13, phase == 0 ? 0xFFFF5252 : 0xFF5D2121);
+                circ(c, tx, HZ - LH * 0.088f, 13, phase == 1 ? 0xFFFFD740 : 0xFF5D4A1F);
+                circ(c, tx, HZ - LH * 0.051f, 13, phase == 2 ? 0xFF69F0AE : 0xFF1F4A33);
+                // street trees
+                tree(c, LW * 0.07f, HZ + LH * 0.16f, 0.72f, t);
+                tree(c, LW * 0.97f, HZ + LH * 0.18f, 0.66f, t);
+                break;
+            }
+            case 6: { // ---- history / mosque (auto: ইতিহাস/মসজিদ/রাজা) ----
+                gradRect(c, 0, 0, LW, HZ + 70, 0xFFFFB74D, 0xFFFFE0B2);
+                sunGlow(c, LW * 0.5f, HZ - LH * 0.16f, 62, t);
+                cloud(c, LW * 0.04f, 86, 0.9f, t); cloud(c, LW * 0.68f, 64, 0.75f, t);
+                bird(c, LW * 0.30f, 190, 0.9f, t); bird(c, LW * 0.62f, 150, 0.7f, t);
+                oval(c, -LW * 0.2f, HZ - 120, LW * 0.5f, HZ + 80, 0xFFD7B98A);
+                oval(c, LW * 0.5f, HZ - 140, LW * 1.2f, HZ + 80, 0xFFC9A86F);
+                gradRect(c, 0, HZ + 30, LW, LH, 0xFFD9BE8C, 0xFFA98A5B);
+                // mosque: dome, minarets, arches
+                float cxm = LW * 0.5f, baseY = HZ + LH * 0.16f, mw2 = LW * 0.52f;
+                gradRect(c, cxm - mw2 / 2, baseY - LH * 0.20f, cxm + mw2 / 2, baseY, 0xFFFFF3E0, 0xFFE8D3AC);
+                for (int i = -2; i <= 2; i++) {
+                    float ax = cxm + i * mw2 * 0.19f;
+                    Path arch = new Path();
+                    arch.moveTo(ax - 26, baseY); arch.lineTo(ax - 26, baseY - LH * 0.10f);
+                    arch.quadTo(ax, baseY - LH * 0.17f, ax + 26, baseY - LH * 0.10f);
+                    arch.lineTo(ax + 26, baseY); arch.close();
+                    c.drawPath(arch, fill(i == 0 ? 0xFF6D4C41 : 0xFF8D6E63));
+                }
+                Path dome = new Path();
+                dome.moveTo(cxm - mw2 * 0.30f, baseY - LH * 0.20f);
+                dome.quadTo(cxm - mw2 * 0.30f, baseY - LH * 0.38f, cxm, baseY - LH * 0.42f);
+                dome.quadTo(cxm + mw2 * 0.30f, baseY - LH * 0.38f, cxm + mw2 * 0.30f, baseY - LH * 0.20f);
+                dome.close();
+                p.setStyle(Paint.Style.FILL);
+                p.setShader(new LinearGradient(cxm - mw2 * 0.3f, 0, cxm + mw2 * 0.3f, 0,
+                        0xFF26A69A, 0xFF00695C, Shader.TileMode.CLAMP));
+                c.drawPath(dome, p); p.setShader(null);
+                line(c, cxm, baseY - LH * 0.42f, cxm, baseY - LH * 0.47f, 0xFFFFB300, 6);
+                circ(c, cxm, baseY - LH * 0.485f, 9, 0xFFFFB300);
+                for (int k = -1; k <= 1; k += 2) { // minarets
+                    float mnx = cxm + k * mw2 * 0.62f;
+                    gradRect(c, mnx - 20, baseY - LH * 0.40f, mnx + 20, baseY, 0xFFFFF3E0, 0xFFDCC49A);
+                    rect(c, mnx - 30, baseY - LH * 0.32f, mnx + 30, baseY - LH * 0.30f, 0xFF00897B);
+                    Path cap = new Path();
+                    cap.moveTo(mnx - 26, baseY - LH * 0.40f);
+                    cap.quadTo(mnx, baseY - LH * 0.52f, mnx + 26, baseY - LH * 0.40f);
+                    cap.close(); c.drawPath(cap, fill(0xFF00897B));
+                    circ(c, mnx, baseY - LH * 0.525f, 7, 0xFFFFB300);
+                    oval(c, mnx - 9, baseY - LH * 0.26f, mnx + 9, baseY - LH * 0.18f, 0xFF6D4C41);
+                }
+                // fort wall + palms
+                for (float x = 0; x < LW; x += 64)
+                    rect(c, x, baseY + LH * 0.015f, x + 40, baseY + LH * 0.055f, 0xFFB08968);
+                gradRect(c, 0, baseY + LH * 0.05f, LW, baseY + LH * 0.11f, 0xFFC19A6B, 0xFF9C7A52);
+                for (int k = 0; k < 2; k++) {
+                    float px2 = k == 0 ? LW * 0.08f : LW * 0.92f, py2 = baseY + LH * 0.20f;
+                    c.drawArc(px2 - 60, py2 - LH * 0.24f, px2 + 60, py2, 270, 60, false, stroke(0xFF8D6E63, 13));
+                    for (int i = 0; i < 7; i++) {
+                        double an = Math.PI * (0.05 + i * 0.15);
+                        line(c, px2 + 18, py2 - LH * 0.235f,
+                                px2 + 18 + (float) Math.cos(an) * 86, py2 - LH * 0.235f - (float) Math.sin(an) * 52 + 26,
+                                0xFF2E7D32, 8);
+                    }
+                }
+                grassAndFlowers(c, HZ + LH * 0.30f, t);
+                break;
+            }
             default: { // ---- village ----
                 gradRect(c, 0, 0, LW, HZ + 70, 0xFF29B6F6, 0xFFE1F5FE);
                 sunGlow(c, LW - 118, 114, 50, t);
@@ -670,10 +869,13 @@ public class Renderer {
     // ---------- characters ----------
     private void drawCharacter(Canvas c, float cx, float ground, float sc,
                                Model.CharType type, float mouth, float bob,
-                               int look, boolean speaking, float t) {
+                               int look, boolean speaking, float t,
+                               int age, boolean giving, int giveDir, String giveItem) {
+        boolean child = age < 13, adult = age >= 20, mature = age >= 55, old = age >= 65;
         // soft ground shadow (unscaled-ish, before transform)
         oval(c, cx - 92 * sc, ground - 16 * sc, cx + 92 * sc, ground + 14 * sc, 0x33000000);
         c.save(); c.translate(cx, ground - bob); c.scale(sc, sc);
+        if (old) c.rotate(2.2f, 0, 0); // slight old-age stoop
         int skin = type == Model.CharType.KRISHAK ? 0xFFE8B088 : 0xFFF6C99B;
         int skinD = shade(skin, 0.88f);
         int shirt, shirtD, pants;
@@ -736,7 +938,7 @@ public class Renderer {
             line(c, -40, -12, -24, -20, 0xFF4E342E, 4); line(c, 22, -12, 38, -20, 0xFF4E342E, 4);
         } else {
             // trousers / shorts with shading, cuffs, shoes
-            boolean shorts = type == Model.CharType.RAFI;
+            boolean shorts = type == Model.CharType.RAFI && !adult; // grown Rafi wears long pants
             float legBot = shorts ? -92 : -14;
             gradRound(c, -46, -168, -6, legBot, 12, pants, shade(pants, 0.78f));
             gradRound(c, 8, -168, 48, legBot, 12, shade(pants, 0.94f), shade(pants, 0.72f));
@@ -765,6 +967,8 @@ public class Renderer {
             float ex = dir * 88, ey = -205 + sw * 0.55f;      // elbow
             float hx = dir * 100, hy = -158 + sw;              // hand
             if (speaking && k == 1) { ex = 92; ey = -232 + sw * 0.4f; hx = 112; hy = -268 + sw; } // gesture up
+            if (giving && dir == giveDir) { // v1.1 hand extended toward receiver
+                ex = dir * 98; ey = -246; hx = dir * 142; hy = -238 + (float) Math.sin(t * 3) * 4; }
             line(c, dir * 48, shY, ex, ey, shirtD, 34);        // sleeve
             line(c, dir * 48, shY - 4, ex, ey - 4, shirt, 26);
             if (type == Model.CharType.RIYA) circ(c, dir * 56, shY + 2, 24, shirt); // puff sleeve
@@ -785,6 +989,7 @@ public class Renderer {
             c.drawArc(-122, -196 + swing, -82, -156 + swing, 90, 180, false, stroke(0xFF6D4C41, 9));
         }
 
+        if (giving) drawGiveItem(c, giveDir * 142, -238 + (float) Math.sin(t * 3) * 4, giveItem, giveDir);
         // ----- torso -----
         float tTop = -308 + breathe, tBot = dress ? -200 : -150;
         Path torso = new Path();
@@ -918,13 +1123,13 @@ public class Renderer {
                 c.drawPath(hr, p); p.setShader(null);
                 for (int i = 0; i < 5; i++)
                     c.drawArc(-58 + i * 26, -468, -6 + i * 26, -398, 200, 120, false, stroke(0xFF6D4C41, 4));
-                // braid with segments + bow
+                // braid with segments + bow (bow/flower only while a child)
                 for (int i = 0; i < 5; i++) {
                     float by = -398 + i * 30;
                     oval(c, 58, by, 88, by + 34, i % 2 == 0 ? 0xFF2A1A10 : 0xFF3E2723);
                     line(c, 62, by + 8, 84, by + 26, 0xFF5D4037, 4);
                 }
-                tri(c, 73, -238, 44, -256, 48, -222, 0xFFE91E63);
+                if (child) { tri(c, 73, -238, 44, -256, 48, -222, 0xFFE91E63);
                 tri(c, 73, -238, 102, -256, 98, -222, 0xFFF06292);
                 circ(c, 73, -238, 9, 0xFFC2185B);
                 // flower clip
@@ -932,7 +1137,7 @@ public class Renderer {
                     double a = k * Math.PI * 2 / 5;
                     circ(c, -44 + (float) Math.cos(a) * 11, -438 + (float) Math.sin(a) * 11, 9, 0xFFFFEB3B);
                 }
-                circ(c, -44, -438, 7, 0xFFFF9800);
+                circ(c, -44, -438, 7, 0xFFFF9800); }
                 break;
             }
             case MA: {
@@ -1070,8 +1275,68 @@ public class Renderer {
             for (int i = 0; i < 4; i++) line(c, -32 + i * 9, -350, -26 + i * 9, -342, 0xFFB0BEC5, 3);
             for (int i = 0; i < 4; i++) line(c, 8 + i * 9, -350, 14 + i * 9, -342, 0xFFB0BEC5, 3);
         }
+        // ----- v1.1 age marks: grey hair, wrinkles, grown beard -----
+        if ((mature || old) && type != Model.CharType.DADU) {
+            int grey = old ? 0xDDECEFF1 : 0x88ECEFF1;
+            if (type == Model.CharType.KRISHAK) { // grey at the sides under hat
+                oval(c, -72, -420, -50, -360, grey); oval(c, 50, -420, 72, -360, grey);
+            } else {
+                for (int i = 0; i < 6; i++)
+                    c.drawArc(-62 + i * 8, -472 + i * 3, 62 - i * 6, -398, 195, 150,
+                            false, stroke(grey, old ? 9 : 6));
+                if (dress) { // grey bun / side strands
+                    oval(c, -80, -440, -58, -300, grey); oval(c, 58, -440, 80, -300, grey);
+                    if (type == Model.CharType.MA) circ(c, 0, -464, 26, grey);
+                }
+            }
+            // wrinkles: forehead, crow's feet, smile lines
+            int wr = 0x553E2723;
+            line(c, -34, -424, 34, -424, wr, 3.5f);
+            line(c, -30, -414, 30, -414, wr, 3);
+            line(c, -52, -384, -42, -378, wr, 3); line(c, 52, -384, 42, -378, wr, 3);
+            c.drawArc(-34, -348, -12, -318, 90, 90, false, stroke(wr, 3.5f));
+            c.drawArc(12, -348, 34, -318, 0, 90, false, stroke(wr, 3.5f));
+            if (old && type != Model.CharType.DAKTAR) { // spectacles in old age
+                c.drawCircle(-27, -381, 22, stroke(0xFF4E342E, 4));
+                c.drawCircle(27, -381, 22, stroke(0xFF4E342E, 4));
+                line(c, -5, -384, 5, -384, 0xFF4E342E, 4);
+            }
+        }
+        if (adult && !dress && type != Model.CharType.DADU) {
+            int bc = old ? 0xFFECEFF1 : mature ? 0xFF8D8D8D : 0xFF2A1A10;
+            oval(c, -36, -356, 2, -340, bc); oval(c, -2, -356, 36, -340, bc); // moustache
+            if (old || mature) // beard along jaw, mouth stays visible
+                c.drawArc(-52, -368, 52, -292, 25, 130, false, stroke(bc, old ? 20 : 12));
+        }
         c.restore(); // head tilt
         c.restore(); // character
+    }
+
+
+    /** v1.1 money / gift / book / food held in the giver's extended hand. */
+    private void drawGiveItem(Canvas c, float hx, float hy, String item, int dir) {
+        c.save(); c.translate(hx, hy); c.rotate(dir * -8);
+        if ("money".equals(item)) {
+            gradRound(c, -34, -20, 34, 20, 5, 0xFF43A047, 0xFF2E7D32);
+            c.drawRoundRect(-34, -20, 34, 20, 5, 5, stroke(0xFF1B5E20, 3));
+            circ(c, 0, 0, 13, 0xFFC8E6C9); circ(c, 0, 0, 8, 0xFF66BB6A);
+            line(c, -28, -13, -16, -13, 0xFFFFFFFF, 4); line(c, 16, 13, 28, 13, 0xFFFFFFFF, 4);
+        } else if ("book".equals(item)) {
+            gradRound(c, -24, -30, 24, 30, 5, 0xFF1565C0, 0xFF0D47A1);
+            rect(c, -18, -24, 18, 24, 0xFFFFFFFF);
+            for (int i = 0; i < 4; i++) line(c, -12, -14 + i * 10, 12, -14 + i * 10, 0xFF90A4AE, 3.5f);
+        } else if ("food".equals(item)) {
+            c.drawArc(-34, -16, 34, 26, 0, 180, true, fill(0xFF8D6E63));
+            oval(c, -34, -22, 34, -6, 0xFFFFFFFF);
+            oval(c, -20, -30, 20, -12, 0xFFFFF8E1);
+        } else { // gift / generic item box
+            gradRound(c, -26, -24, 26, 26, 6, 0xFFE53935, 0xFFB71C1C);
+            rect(c, -30, -34, 30, -20, 0xFFC62828);
+            rect(c, -5, -34, 5, 26, 0xFFFFD54F);
+            c.drawArc(-24, -52, -2, -30, 180, 180, false, stroke(0xFFFFD54F, 6));
+            c.drawArc(2, -52, 24, -30, 180, 180, false, stroke(0xFFFFD54F, 6));
+        }
+        c.restore();
     }
 
     // ---------- caption ----------

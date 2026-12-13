@@ -35,6 +35,17 @@ public class Model {
     public static class Line {
         public CharType speaker; public String text;
         public CharacterConfig custom; // non-null = Character Creator / pack character
+        // v1.1 age progression snapshot for THIS line (actorKey -> age years)
+        public java.util.Map<String,Integer> ages = new java.util.HashMap<>();
+        public int speakerAge = 25;
+        public String timeLabel = "";      // e.g. "⏳ ২০ বছর পর" on a time-skip line
+        public String giveActorKey = null; // who extends a hand giving money/item
+        public String giveItem = "";       // money | gift | book | food | item
+        public int scene = 0;              // v1.1 auto-detected scene for this line
+        public String sfx = "";            // v1.1 auto sound effects (csv ids)
+        public String ambience = "";       // v1.1 background sound for the scene
+        public boolean clip = false;       // v1.1 ready-clip segment (not a dialogue)
+        public float fixedDur = 0;         // clip segment duration (sec)
         public Line(CharType s, String t) { speaker = s; text = t; }
         public Line(CharacterConfig c, String t) { speaker = CharType.RAFI; custom = c; text = t; }
         public String actorKey() { return custom != null ? "custom:" + custom.id() : "builtin:" + speaker.name(); }
@@ -42,8 +53,10 @@ public class Model {
         public int actorColor() { return custom != null ? 0xFF2FBF71 : speaker.color; }
     }
 
-    public static final String[] SCENES = {"গ্রাম", "ঘর", "পুকুরপাড়", "বাজার"};
-    public static final String[] SCENE_ICONS = {"🌳", "🏠", "🦆", "🛒"};
+    public static final String[] SCENES = {"গ্রাম", "ঘর", "পুকুরপাড়", "বাজার", "হাসপাতাল", "শহর", "ইতিহাস"};
+    public static final String[] SCENE_ICONS = {"🌳", "🏠", "🦆", "🛒", "🏥", "🏙", "🕌"};
+    public static final int SC_VILLAGE=0, SC_HOME=1, SC_POND=2, SC_MARKET=3,
+            SC_HOSPITAL=4, SC_CITY=5, SC_HISTORY=6;
 
     /** v0.4 video formats: index 0 = 9:16 Reels, 1 = 16:9 YouTube. */
     public static final String[] FORMATS = {"9:16 Reels", "16:9 YouTube"};
@@ -106,7 +119,210 @@ public class Model {
             if (!text.isEmpty()) out.add(new Line(sp, text));
         }
         if (out.isEmpty()) out.add(new Line(CharType.RAFI, "গল্প শুরু হোক।"));
+        applyAgeProgression(out);
+        applySceneAndSfx(out);
         return out;
+    }
+
+    // ---------- v1.1 age progression (like Cartoon Studio v5.3) ----------
+    /** Base age of each built-in character before any time-skip. */
+    public static int baseAge(CharType c) {
+        switch (c) {
+            case RAFI: return 10;   // class-five boy
+            case RIYA: return 9;
+            case DADU: return 70;   // already old
+            case MA: return 35;
+            case KRISHAK: return 40;
+            default: return 35;     // DAKTAR
+        }
+    }
+    public static String ageStage(int age) {
+        if (age < 13) return "child";
+        if (age < 20) return "teen";
+        if (age < 55) return "adult";
+        if (age < 65) return "mature";
+        return "old";
+    }
+    private static String bnNum(int n) {
+        String[] d = {"০","১","২","৩","৪","৫","৬","৭","৮","৯"};
+        StringBuilder b = new StringBuilder();
+        for (char ch : String.valueOf(n).toCharArray()) b.append(d[ch - '0']);
+        return b.toString();
+    }
+    private static final String[][] BN_WORD_NUM = {
+        {"একশো","100"},{"একশ","100"},{"নব্বই","90"},{"আশি","80"},{"সত্তর","70"},
+        {"ষাট","60"},{"পঞ্চাশ","50"},{"চল্লিশ","40"},{"ত্রিশ","30"},{"বিশ","20"},
+        {"উনিশ","19"},{"আঠারো","18"},{"সতেরো","17"},{"ষোলো","16"},{"পনেরো","15"},
+        {"চৌদ্দ","14"},{"তেরো","13"},{"বারো","12"},{"এগারো","11"},{"দশ","10"},
+        {"নয়","9"},{"আট","8"},{"সাত","7"},{"ছয়","6"},{"পাঁচ","5"},{"চার","4"},
+        {"তিন","3"},{"দুই","2"},{"এক","1"}
+    };
+    /** Years in a Bengali time-skip phrase, or 0. Handles ২০ / 20 / বিশ বছর পর,
+     *  অনেক বছর পর, কয়েক বছর পর, এক যুগ পর, বছর পেরোলে… */
+    static int detectYears(String text) {
+        String t = text;
+        // Bengali digits -> ASCII
+        StringBuilder nb = new StringBuilder();
+        for (char ch : t.toCharArray())
+            nb.append(ch >= '০' && ch <= '৯' ? (char) ('0' + ch - '০') : ch);
+        t = nb.toString();
+        if (t.contains("অনেক বছর")) return 20;
+        if (t.contains("কয়েক বছর") || t.contains("কয়েক বছর")) return 5;
+        if (t.contains("বছরখানেক")) return 1;
+        if (t.contains("এক যুগ") || t.contains("যুগ পর") || t.contains("যুগ পরে")) return 12;
+        boolean skipWord = t.contains("পর") || t.contains("পেরিয়ে") || t.contains("পেরোলে")
+                || t.contains("পেরিয়ে গেল") || t.contains("কেটে গেল") || t.contains("বছর গেল");
+        if (!t.contains("বছর") || !skipWord) return 0;
+        // digits before বছর
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("(\\d+)\\s*বছর").matcher(t);
+        if (m.find()) { try { return Integer.parseInt(m.group(1)); } catch (Exception ignored) {} }
+        // Bengali word number before বছর
+        for (String[] w : BN_WORD_NUM)
+            if (t.contains(w[0] + " বছর")) return Integer.parseInt(w[1]);
+        // "বছর পেরোলে / বছর পেরিয়ে গেল" with no number: a grown-up jump
+        if (t.contains("পেরোলে") || t.contains("পেরিয়ে")) return 15;
+        return 0;
+    }
+    private static boolean hasAny(String t, String... keys) {
+        for (String k : keys) if (t.contains(k)) return true;
+        return false;
+    }
+    /** Actor keys mentioned by name in the text (display or default name). */
+    private static java.util.List<String> mentionedActors(String text) {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        for (CharacterConfig cc : customCharacters)
+            if (!cc.name().isEmpty() && text.contains(cc.name())) out.add("custom:" + cc.id());
+        for (CharType c : CharType.values())
+            if (text.contains(displayName(c)) || text.contains(c.bn)) out.add("builtin:" + c.name());
+        return out;
+    }
+    /** Walk the script once: time-skips age EVERYONE (a child becomes an adult,
+     *  an adult goes grey, the old stay old); explicit grown/old phrases age the
+     *  mentioned character (or the speaker); giving money/item marks the giver
+     *  so the renderer extends their hand. Snapshot stored on each line. */
+    static void applyAgeProgression(List<Line> lines) {
+        java.util.Map<String,Integer> ages = new java.util.HashMap<>();
+        for (CharType c : CharType.values()) ages.put("builtin:" + c.name(), baseAge(c));
+        for (CharacterConfig cc : customCharacters)
+            ages.put("custom:" + cc.id(), Math.max(1, cc.getInt("age", 25)));
+        for (Line line : lines) {
+            if (line.custom != null && !ages.containsKey(line.actorKey()))
+                ages.put(line.actorKey(), Math.max(1, line.custom.getInt("age", 25)));
+            String t = line.text;
+            int years = detectYears(t);
+            if (years > 0) {
+                for (java.util.Map.Entry<String,Integer> e : ages.entrySet())
+                    e.setValue(Math.min(100, e.getValue() + years));
+                line.timeLabel = "⏳ " + bnNum(years) + " বছর পর";
+            }
+            java.util.List<String> mentioned = mentionedActors(t);
+            String target = mentioned.isEmpty() ? line.actorKey() : mentioned.get(0);
+            if (hasAny(t, "বৃদ্ধ", "বুড়ো", "বুড়ি", "বার্ধক্য", "চুল পেকে", "চুল পাকল",
+                    "চুল পাকে", "দাড়ি পেকে", "বয়স হয়ে গেছে")) {
+                ages.put(target, Math.max(ages.containsKey(target) ? ages.get(target) : 25, 68));
+                if (line.timeLabel.isEmpty()) line.timeLabel = "👴 বৃদ্ধ বয়স";
+            } else if (hasAny(t, "বড় হয়ে", "বড় হলো", "বড় হয়ে ফিরে", "বড় হয়ে গেছে",
+                    "যুবক হলো", "যুবতী হলো", "প্রাপ্তবয়স্ক", "বড় হয়ে ডাক্তার")) {
+                ages.put(target, Math.max(ages.containsKey(target) ? ages.get(target) : 25, 25));
+                if (line.timeLabel.isEmpty()) line.timeLabel = "🧑 বড় হয়ে গেছে";
+            } else if (hasAny(t, "ছোটবেলায়", "শৈশবে", "তখন সে ছোট", "ছোট্ট বেলায়")) {
+                ages.put(target, Math.min(ages.containsKey(target) ? ages.get(target) : 10, 10));
+                if (line.timeLabel.isEmpty()) line.timeLabel = "🧒 ছোটবেলায়";
+            }
+            // giving money / item -> giver extends hand
+            boolean giveVerb = hasAny(t, "দিল", "দিচ্ছে", "দিলেন", "দিলো", "দিলাম",
+                    "দিচ্ছি", "হাতে দিল", "দান করল", "হাত বাড়িয়ে", "হাত বাড়ায়", "হাত বাড়াল");
+            String item = t.contains("টাকা") || t.contains("পয়সা") ? "money"
+                    : t.contains("উপহার") ? "gift"
+                    : t.contains("বই") ? "book"
+                    : hasAny(t, "খাবার", "ভাত", "রুটি") ? "food"
+                    : hasAny(t, "জিনিস", "সাহায্য", "ওষুধ") ? "item" : "";
+            if (giveVerb && (!item.isEmpty() || t.contains("হাত বাড়"))) {
+                line.giveItem = item.isEmpty() ? "item" : item;
+                if (hasAny(t, "দিলাম", "দিচ্ছি", "আমি দিল")) {
+                    line.giveActorKey = line.actorKey();
+                } else {
+                    // first mentioned actor who is not the receiver ("নামকে")
+                    String giver = line.actorKey();
+                    for (String key : mentioned) {
+                        String nm = null;
+                        for (CharType c : CharType.values())
+                            if (key.equals("builtin:" + c.name())) nm = displayName(c);
+                        for (CharacterConfig cc : customCharacters)
+                            if (key.equals("custom:" + cc.id())) nm = cc.name();
+                        if (nm != null && !t.contains(nm + "কে")) { giver = key; break; }
+                    }
+                    line.giveActorKey = giver;
+                }
+            }
+            line.ages = new java.util.HashMap<>(ages);
+            Integer sa = ages.get(line.actorKey());
+            line.speakerAge = sa != null ? sa : 25;
+        }
+    }
+
+    // ---------- v1.1 auto scene + sound effects from script ----------
+    /** Scene for one line from keywords, or -1 = keep previous scene.
+     *  গল্প/voice থেকে নিজে নিজে: hospital/doctor, city, history/mosque,
+     *  market, pond, home, village. Manual picker in the app can override. */
+    static int detectScene(Line line) {
+        String t = line.text;
+        if (hasAny(t,"হাসপাতাল","নার্স","রোগী","চিকিৎসা","অপারেশন","ওয়ার্ড","স্যালাইন",
+                "অসুখ","জ্বর","ওষুধ খা","ডাক্তারের কাছে","ক্লিনিক")) return SC_HOSPITAL;
+        if (line.speaker == CharType.DAKTAR && hasAny(t,"রোগ","ওষুধ","ব্যথা","সুস্থ","চিকিৎসা"))
+            return SC_HOSPITAL;
+        if (hasAny(t,"ইতিহাস","মসজিদ","আজান","নামাজ","প্রাচীন","মুঘল","নবাব","দুর্গ",
+                "খলিফা","সাহাবি","রাজপ্রাসাদ","রাজা","রানি","সুলতান")) return SC_HISTORY;
+        if (hasAny(t,"শহর","ঢাকা","ট্রাফিক","বাসে","বাস স্ট্যান্ড","গাড়ি","রিকশা",
+                "অফিস","বিল্ডিং","রাস্তায় জ্যাম","জ্যামে")) return SC_CITY;
+        if (hasAny(t,"বাজার","দোকান","হাটে","কিনতে","বিক্রি","মুদি")) return SC_MARKET;
+        if (hasAny(t,"পুকুর","মাছ ধর","নদী","নৌকা","সাঁতার","হাঁস","জাল ফেল")) return SC_POND;
+        if (hasAny(t,"ঘরে","বাড়িতে","রান্নাঘর","বিছানা","ঘুম থেকে","ভাত খা","রান্না"))
+            return SC_HOME;
+        if (hasAny(t,"গ্রাম","ক্ষেত","ধান","মাঠে","স্কুলে","গাছতলা","কৃষক","ফসল"))
+            return SC_VILLAGE;
+        return -1;
+    }
+    static String ambienceFor(int scene) {
+        switch (scene) {
+            case SC_POND: return "water";
+            case SC_MARKET: return "market";
+            case SC_HOSPITAL: return "hospital";
+            case SC_CITY: return "traffic";
+            case SC_HOME: return "";
+            case SC_HISTORY: return "birds";
+            default: return "birds";
+        }
+    }
+    /** One-shot SFX ids triggered by script keywords on this line. */
+    static String detectSfx(String t) {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        if (hasAny(t,"বৃষ্টি","বর্ষা")) out.add("rain");
+        if (hasAny(t,"বজ্র","বাজ পড়")) out.add("thunder");
+        if (hasAny(t,"পাখি","কিচিরমিচির","ভোর হলো","সকাল হলো")) out.add("birds");
+        if (hasAny(t,"দরজা")) out.add("door");
+        if (hasAny(t,"ঘণ্টা","স্কুলের ঘণ্টা","আজান")) out.add("bell");
+        if (hasAny(t,"হাহা","হাসি","হাসল","হেসে")) out.add("laugh");
+        if (hasAny(t,"কান্না","কাঁদ","কেঁদে")) out.add("cry");
+        if (hasAny(t,"হাঁট","দৌড়","ফিরলাম","ফিরে এল","যাচ্ছি","এসে গেছি")) out.add("footsteps");
+        if (hasAny(t,"টাকা","পয়সা")) out.add("coin");
+        if (hasAny(t,"পুকুরে ঝাঁপ","সাঁতার","মাছ ধর","জাল ফেল","পানিতে পড়")) out.add("splash");
+        if (hasAny(t,"কুকুর")) out.add("dog");
+        if (hasAny(t,"বিড়াল")) out.add("cat");
+        if (hasAny(t,"গাড়ি","বাসে","হর্ন")) out.add("horn");
+        StringBuilder b = new StringBuilder();
+        for (String id : out) { if (b.length() > 0) b.append(","); b.append(id); }
+        return b.toString();
+    }
+    static void applySceneAndSfx(List<Line> lines) {
+        int cur = SC_VILLAGE;
+        for (Line line : lines) {
+            int sc = detectScene(line);
+            if (sc >= 0) cur = sc;
+            line.scene = cur;
+            line.ambience = ambienceFor(cur);
+            line.sfx = detectSfx(line.text);
+        }
     }
 
     /** Line durations: proportional to text length, scaled to total (audio) or estimated. */
@@ -114,12 +330,13 @@ public class Model {
         float[] d = new float[lines.size()];
         float sum = 0;
         for (int i = 0; i < lines.size(); i++) {
+            if (lines.get(i).clip && lines.get(i).fixedDur > 0) { d[i] = lines.get(i).fixedDur; continue; }
             d[i] = Math.max(1.6f, lines.get(i).text.length() * 0.085f);
             sum += d[i];
         }
-        if (totalSec > 0 && sum > 0) {
+        if (totalSec > 0 && sum > 0) { // voice scales dialogue only, clip keeps its length
             float k = totalSec / sum;
-            for (int i = 0; i < d.length; i++) d[i] *= k;
+            for (int i = 0; i < d.length; i++) if (!lines.get(i).clip) d[i] *= k;
         }
         return d;
     }

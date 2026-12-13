@@ -24,11 +24,15 @@ public class MainActivity extends Activity {
     private EditText scriptBox;
     private TextView status;
     private PreviewView preview;
-    private int scene = 0;
+    private int scene = -1; // v1.1 -1 = Auto scene from story, >=0 manual override
     private int format = 0; // 0 = 9:16, 1 = 16:9
     private int fontIdx = 0;
     private Typeface fontRegular, fontBold;
-    private Button[] sceneBtns = new Button[4];
+    private Button[] sceneBtns = new Button[8]; // Auto + 7 scenes
+    private String sfxMode = "auto";
+    private Button[] sfxBtns;
+    private ClipUtil.Clip clip;
+    private TextView clipStatus;
     private Button[] formatBtns = new Button[2];
     private Button[] fontBtns;
     private LinearLayout charChips;
@@ -48,7 +52,10 @@ public class MainActivity extends Activity {
         Model.displayName(Model.CharType.RAFI) + ": হ্যাঁ দাদু, মাছ ধরতে যাব!\n" +
         Model.displayName(Model.CharType.MA) + ": আগে পড়া শেষ কর, তারপর যাস।\n" +
         Model.displayName(Model.CharType.RAFI) + ": ঠিক আছে মা, এখনই পড়তে বসছি।\n" +
-        Model.displayName(Model.CharType.DADU) + ": এই তো আমার লক্ষ্মী নাতি!";
+        Model.displayName(Model.CharType.DADU) + ": এই তো আমার লক্ষ্মী নাতি!\n" +
+        Model.displayName(Model.CharType.RAFI) + ": বিশ বছর পর আমি বড় হয়ে ডাক্তার হয়ে গ্রামে ফিরলাম।\n" +
+        Model.displayName(Model.CharType.MA) + ": বাবা, তুই কত বড় হয়ে গেছিস!\n" +
+        Model.displayName(Model.CharType.RAFI) + ": মা, এই টাকা নাও, আমি দিলাম।";
     }
 
     // ---- premium dark theme palette ----
@@ -138,6 +145,7 @@ public class MainActivity extends Activity {
         LinearLayout scriptCard = card();
         scriptCard.addView(sectionHead("📝", "গল্পের Script", ""));
         scriptCard.addView(sectionSub("প্রতি লাইনে লেখো:  নাম: সংলাপ   (যেমন — রাফি: আমি যাব!)"));
+        scriptCard.addView(sectionSub("⏳ বয়স বাড়ে: লিখো \"বিশ বছর পর\" / \"বৃদ্ধ হলে\" — character বড়/বৃদ্ধ হবে, চুল পাকবে। টাকা দিলে হাত বাড়াবে।"));
         charChips = new LinearLayout(this);
         charChips.setOrientation(LinearLayout.HORIZONTAL);
         HorizontalScrollView chipScroll = new HorizontalScrollView(this);
@@ -177,14 +185,17 @@ public class MainActivity extends Activity {
 
         // ===== scene picker card =====
         LinearLayout sceneCard = card();
-        sceneCard.addView(sectionHead("🏞", "Scene বাছো", ""));
-        sceneCard.addView(sectionSub("গল্পটা কোথায় হবে?"));
+        sceneCard.addView(sectionHead("🏞", "Scene — Auto", ""));
+        sceneCard.addView(sectionSub("গল্প থেকে নিজে নিজে scene বদলাবে (হাসপাতাল/শহর/ইতিহাস/গ্রাম…)। চাইলে manual বাছো।"));
         for (int r = 0; r < 2; r++) {
             LinearLayout rowL = row();
-            for (int i = r * 2; i < r * 2 + 2; i++) {
-                final int idx = i;
-                sceneBtns[i] = pickerBtn(Model.SCENE_ICONS[i] + "\n" + Model.SCENES[i]);
-                sceneBtns[i].setOnClickListener(v -> { scene = idx; refreshPickers(); updatePreview(0); });
+            for (int i = r * 4; i < r * 4 + 4; i++) {
+                final int idx = i - 1; // button 0 = Auto (-1)
+                sceneBtns[i] = pickerBtn(i == 0 ? "🤖\nAuto"
+                        : Model.SCENE_ICONS[idx] + "\n" + Model.SCENES[idx]);
+                sceneBtns[i].setOnClickListener(v -> { scene = idx; refreshPickers(); updatePreview(0);
+                    setStatus(idx < 0 ? "🤖 Auto scene — গল্প অনুযায়ী scene নিজে বদলাবে।"
+                            : "🏞 Manual scene: " + Model.SCENES[idx]); });
                 rowL.addView(sceneBtns[i], weight());
             }
             sceneCard.addView(rowL);
@@ -256,6 +267,51 @@ public class MainActivity extends Activity {
         voiceRow.addView(impBtn, weight());
         voiceCard.addView(voiceRow);
         root.addView(voiceCard);
+
+        // ===== v1.1 sound effects card =====
+        LinearLayout sfxCard = card();
+        sfxCard.addView(sectionHead("🔊", "Sound Effects", ""));
+        sfxCard.addView(sectionSub("Auto: scene + গল্পের শব্দ থেকে নিজে আসবে (বৃষ্টি, পাখি, বাজার, হাসি, ঘণ্টা…)। Voice-এর নিচে আস্তে বাজবে।"));
+        HorizontalScrollView sfxScroll = new HorizontalScrollView(this);
+        sfxScroll.setHorizontalScrollBarEnabled(false);
+        LinearLayout sfxRow = new LinearLayout(this);
+        sfxRow.setOrientation(LinearLayout.HORIZONTAL);
+        sfxBtns = new Button[SfxEngine.LIBRARY.length];
+        for (int i = 0; i < SfxEngine.LIBRARY.length; i++) {
+            final String id = SfxEngine.LIBRARY[i][0];
+            sfxBtns[i] = pickerBtn(SfxEngine.LIBRARY[i][1]);
+            sfxBtns[i].setOnClickListener(v -> { sfxMode = id; refreshPickers();
+                setStatus("🔊 Sound: " + id); });
+            LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(dp(150), dp(64));
+            slp.setMargins(dp(4), dp(4), dp(4), dp(4));
+            sfxRow.addView(sfxBtns[i], slp);
+        }
+        sfxScroll.addView(sfxRow);
+        sfxCard.addView(sfxScroll);
+        root.addView(sfxCard);
+
+        // ===== v1.1 ready clip card =====
+        LinearLayout clipCard = card();
+        clipCard.addView(sectionHead("🎬", "Ready Clip Upload", ""));
+        clipCard.addView(sectionSub("নিজের video clip দাও — trim করে গল্পের মাঝে বসবে, preview/export দুটোতেই চলবে।"));
+        LinearLayout clipRow = row();
+        Button clipBtn = pillBtn("📂  Clip Upload", true);
+        clipBtn.setOnClickListener(v -> importClip());
+        clipRow.addView(clipBtn, weight());
+        Button clipTrimBtn = pillBtn("✂️  Trim / জায়গা", false);
+        clipTrimBtn.setOnClickListener(v -> { if (clip != null) showClipDialog();
+            else setStatus("আগে একটা clip upload করো।"); });
+        clipRow.addView(clipTrimBtn, weight());
+        Button clipDelBtn = pillBtn("🗑", false);
+        clipDelBtn.setOnClickListener(v -> { clip = null;
+            if (clipStatus != null) clipStatus.setText("কোনো clip নেই।");
+            updatePreview(0); setStatus("Clip সরিয়ে দেওয়া হয়েছে।"); });
+        clipRow.addView(clipDelBtn, weight());
+        clipCard.addView(clipRow);
+        clipStatus = tv("কোনো clip নেই।", 14, SUB, false);
+        clipStatus.setPadding(dp(6), dp(8), dp(6), dp(4));
+        clipCard.addView(clipStatus);
+        root.addView(clipCard);
 
         // ===== preview card =====
         LinearLayout prevCard = card();
@@ -333,9 +389,14 @@ public class MainActivity extends Activity {
         return b;
     }
     private void refreshPickers() {
-        for (int i = 0; i < 4; i++) {
-            sceneBtns[i].setBackground(cardBg(i == scene));
-            sceneBtns[i].setTextColor(i == scene ? 0xFFFFFFFF : SUB);
+        for (int i = 0; i < sceneBtns.length; i++) if (sceneBtns[i] != null) {
+            sceneBtns[i].setBackground(cardBg(i - 1 == scene));
+            sceneBtns[i].setTextColor(i - 1 == scene ? 0xFFFFFFFF : SUB);
+        }
+        if (sfxBtns != null) for (int i = 0; i < sfxBtns.length; i++) if (sfxBtns[i] != null) {
+            boolean sel = SfxEngine.LIBRARY[i][0].equals(sfxMode);
+            sfxBtns[i].setBackground(cardBg(sel));
+            sfxBtns[i].setTextColor(sel ? 0xFFFFFFFF : SUB);
         }
         for (int i = 0; i < 2; i++) {
             formatBtns[i].setBackground(cardBg(i == format));
@@ -633,12 +694,29 @@ public class MainActivity extends Activity {
 
     private void prepare() {
         curLines = Model.parse(scriptBox.getText().toString());
+        if (clip != null && !clip.frames.isEmpty()) { // v1.1 ready clip in timeline
+            Model.Line cl = new Model.Line(Model.CharType.RAFI, "🎬 Ready clip");
+            cl.clip = true; cl.fixedDur = clip.trimDur;
+            int at = Math.max(0, Math.min(curLines.size(), clip.atLine));
+            cl.scene = at > 0 ? curLines.get(at - 1).scene : 0;
+            curLines.add(at, cl);
+        }
         curDurs = Model.durations(curLines, pcm != null ? pcm.duration : 0);
         curTotal = Model.total(curDurs);
+    }
+    private float clipStartSec() {
+        float acc = 0;
+        if (curLines != null && curDurs != null)
+            for (int i = 0; i < curLines.size(); i++) {
+                if (curLines.get(i).clip) return acc;
+                acc += curDurs[i];
+            }
+        return -1;
     }
     private void updatePreview(float t) {
         prepare();
         preview.setState(curLines, curDurs, t, pcm != null ? pcm.envelope : null, scene, fontRegular, fontBold);
+        preview.setClip(clip);
     }
 
     // ---- record / import ----
@@ -670,6 +748,63 @@ public class MainActivity extends Activity {
         } catch (Exception e) { setStatus("Record শুরু হলো না: " + e.getMessage()); }
     }
 
+    private void importClip() {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        i.setType("video/*"); i.addCategory(Intent.CATEGORY_OPENABLE);
+        startActivityForResult(i, 43);
+    }
+    private void showClipDialog() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(22), dp(14), dp(22), dp(6));
+        TextView info = tv("", 15, TXT, false); box.addView(info);
+        SeekBar startBar = new SeekBar(this);
+        startBar.setMax(Math.max(1, (int) (clip.duration * 10)));
+        startBar.setProgress((int) (clip.trimStart * 10));
+        box.addView(tv("Trim শুরু (sec)", 13, SUB, false)); box.addView(startBar);
+        SeekBar durBar = new SeekBar(this);
+        durBar.setMax(150); durBar.setProgress((int) (clip.trimDur * 10));
+        box.addView(tv("Clip কত sec চলবে (সর্বোচ্চ 15)", 13, SUB, false)); box.addView(durBar);
+        SeekBar lineBar = new SeekBar(this);
+        int maxLine = Math.max(1, Model.parse(scriptBox.getText().toString()).size());
+        lineBar.setMax(maxLine); lineBar.setProgress(Math.min(clip.atLine, maxLine));
+        box.addView(tv("কোন লাইনের আগে বসবে", 13, SUB, false)); box.addView(lineBar);
+        Runnable upd = () -> info.setText(String.format(
+                "Clip %.1f sec • শুরু %.1f sec থেকে %.1f sec • লাইন %d-এর আগে",
+                clip.duration, startBar.getProgress() / 10f,
+                Math.max(0.5f, durBar.getProgress() / 10f), lineBar.getProgress() + 1));
+        SeekBar.OnSeekBarChangeListener l = new SeekBar.OnSeekBarChangeListener() {
+            public void onProgressChanged(SeekBar b, int pr, boolean u) { upd.run(); }
+            public void onStartTrackingTouch(SeekBar b) {}
+            public void onStopTrackingTouch(SeekBar b) {}
+        };
+        startBar.setOnSeekBarChangeListener(l); durBar.setOnSeekBarChangeListener(l);
+        lineBar.setOnSeekBarChangeListener(l); upd.run();
+        new AlertDialog.Builder(this).setTitle("✂️ Ready Clip Trim")
+                .setView(box)
+                .setPositiveButton("ঠিক আছে", (d, w) -> {
+                    clip.trimStart = startBar.getProgress() / 10f;
+                    clip.trimDur = Math.max(0.5f, durBar.getProgress() / 10f);
+                    clip.atLine = lineBar.getProgress();
+                    reloadClip();
+                })
+                .setNegativeButton("বাদ", null).show();
+    }
+    private void reloadClip() {
+        setStatus("🎬 Clip প্রসেস হচ্ছে…");
+        new Thread(() -> {
+            try {
+                ClipUtil.load(clip);
+                handler.post(() -> {
+                    if (clipStatus != null) clipStatus.setText(String.format(
+                            "🎬 Clip ready: %.1f sec, লাইন %d-এর আগে বসবে।",
+                            clip.trimDur, clip.atLine + 1));
+                    setStatus("✅ Ready clip timeline-এ বসেছে।");
+                    updatePreview(0);
+                });
+            } catch (Exception e) { setStatus("❌ Clip হলো না: " + e.getMessage()); }
+        }).start();
+    }
     private void importAudio() {
         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         i.setType("audio/*"); i.addCategory(Intent.CATEGORY_OPENABLE);
@@ -690,6 +825,24 @@ public class MainActivity extends Activity {
             return;
         }
         super.onActivityResult(req, res, data);
+        if (req == 43 && res == RESULT_OK && data != null && data.getData() != null) {
+            new Thread(() -> {
+                try {
+                    File f = new File(getCacheDir(), "ready_clip.mp4");
+                    try (InputStream in = getContentResolver().openInputStream(data.getData());
+                         OutputStream out = new FileOutputStream(f)) {
+                        byte[] buf = new byte[16384]; int n;
+                        while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                    }
+                    ClipUtil.Clip c = new ClipUtil.Clip();
+                    c.file = f; c.duration = ClipUtil.probeDuration(f);
+                    c.trimStart = 0; c.trimDur = Math.min(3f, Math.max(0.5f, c.duration));
+                    c.atLine = 1;
+                    handler.post(() -> { clip = c; reloadClip(); showClipDialog(); });
+                } catch (Exception e) { setStatus("Clip পড়া গেল না: " + e.getMessage()); }
+            }).start();
+            return;
+        }
         if (req == 42 && res == RESULT_OK && data != null && data.getData() != null) {
             new Thread(() -> {
                 try {
@@ -726,13 +879,16 @@ public class MainActivity extends Activity {
         prepare();
         playing = true;
         playStart = System.currentTimeMillis();
-        if (audioFile != null) {
-            try {
-                player = new MediaPlayer();
-                player.setDataSource(audioFile.getAbsolutePath());
-                player.prepare(); player.start();
-            } catch (Exception ignored) { player = null; }
-        }
+        try { // v1.1 preview plays voice + SFX + clip audio mixed, ducked
+            float cs = clipStartSec();
+            AudioUtil.Pcm mixed = SfxEngine.mix(curLines, curDurs, curTotal, pcm, sfxMode,
+                    clip != null ? clip.audio : null, cs, clip != null && cs >= 0 ? clip.trimDur : 0);
+            File wav = new File(getCacheDir(), "preview_mix.wav");
+            SfxEngine.writeWav(mixed, wav);
+            player = new MediaPlayer();
+            player.setDataSource(wav.getAbsolutePath());
+            player.prepare(); player.start();
+        } catch (Exception ignored) { player = null; }
         handler.post(tick);
     }
     private void stopPlay() {
@@ -748,6 +904,7 @@ public class MainActivity extends Activity {
                     : (System.currentTimeMillis() - playStart) / 1000f;
             if (t >= curTotal) { stopPlay(); return; }
             preview.setState(curLines, curDurs, t, pcm != null ? pcm.envelope : null, scene, fontRegular, fontBold);
+        preview.setClip(clip);
             handler.postDelayed(this, 33);
         }
     };
@@ -761,13 +918,14 @@ public class MainActivity extends Activity {
         final float[] durs = curDurs; final float total = curTotal;
         final int sc = scene; final AudioUtil.Pcm p = pcm;
         final int fmt = format; final Typeface fr = fontRegular, fb = fontBold;
+        final String sm = sfxMode; final ClipUtil.Clip cl = clip;
         new Thread(() -> {
             try {
                 File dir = getExternalFilesDir(Environment.DIRECTORY_MOVIES);
                 if (dir == null) dir = getCacheDir();
                 dir.mkdirs();
                 File out = Exporter.export(dir, lines, durs, total,
-                        p != null ? p.envelope : null, sc, p, fmt, fr, fb,
+                        p != null ? p.envelope : null, sc, p, fmt, fr, fb, sm, cl,
                         (pct, msg) -> setStatus("🎞 " + msg));
                 String where = publishToGallery(out);
                 setStatus("✅ Video ready (" + (fmt == 1 ? "16:9, 1280×720" : "9:16, 720×1280")
@@ -827,6 +985,10 @@ public class MainActivity extends Activity {
         private List<Model.Line> lines; private float[] durs; private float t;
         private float[] env; private int scene;
         PreviewView(Context c) { super(c); }
+        void setClip(ClipUtil.Clip c) {
+            renderer.clipFrames = c != null ? c.frames : null;
+            renderer.clipFps = c != null ? c.fps : 8;
+        }
         void setState(List<Model.Line> l, float[] d, float t, float[] e, int s,
                       Typeface fr, Typeface fb) {
             lines = l; durs = d; this.t = t; env = e; scene = s;

@@ -1,4 +1,4 @@
-# গল্প Studio (Golpo Studio) v0.3
+# গল্প Studio (Golpo Studio) v0.4
 
 Original Bengali story-to-cartoon-video app. Everything on-device, no server.
 
@@ -6,7 +6,9 @@ Original Bengali story-to-cartoon-video app. Everything on-device, no server.
 1. Script লেখো — প্রতি লাইনে `নাম: সংলাপ` (রাফি, রিয়া, দাদু, মা, কৃষক, ডাক্তার)।
 2. Scene বাছো: গ্রাম / ঘর / পুকুরপাড় / বাজার।
 3. Voice: 🎙 Record (নিজের গলা) অথবা 📂 Audio Import। না দিলেও video হবে।
-4. ▶ Preview দেখো, তারপর 🎞 MP4 Export — 720×1280 video Gallery-র Movies/GolpoStudio-তে যাবে।
+4. 📐 Format বাছো: 9:16 Reels (720×1280) অথবা 16:9 YouTube (1280×720)।
+5. 🔤 বাংলা font style বাছো — caption আর app-এর লেখা সেই font-এ হবে।
+6. ▶ Preview দেখো, তারপর 🎞 MP4 Export — video Gallery-র Movies/GolpoStudio-তে যাবে।
 
 যে বলছে শুধু তার মুখ নড়ে (voice-এর amplitude অনুযায়ী), পাশের জন তাকিয়ে থাকে।
 Character প্রথমবার পর্দায় হেঁটে ঢোকে, কথা বলার সময় হাত নাড়ে, caption-এ চলমান শব্দ হলুদ হয়।
@@ -14,6 +16,21 @@ Character প্রথমবার পর্দায় হেঁটে ঢো�
 ## Build
 `project/build.sh` — native Java, manual pipeline (aapt2 → javac → d8 → zipalign → apksigner),
 minSdk 24 / targetSdk 34, own keystore (`project/golpo.keystore`, passwords in `project/KEYSTORE_INFO.txt`).
+
+## v0.4
+- **16:9 landscape export** (1280×720) alongside 9:16 (720×1280): format picker cards,
+  preview resizes and relayouts, characters/scenes/captions adapt to the wider frame.
+- **Professional UI redesign**: premium dark-green theme, gradient header with logo,
+  rounded cards with elevation, character colour chips, scene/format/font picker cards
+  with gold selection outline, sticky bottom action bar (Preview / MP4 Export).
+- **5 bundled Bengali fonts** (all SIL OFL 1.1, licenses in `project/assets/fonts/`):
+  Hind Siliguri, Noto Sans Bengali, Baloo Da 2, Tiro Bangla, Noto Serif Bengali.
+  Font picker chips preview each font; captions + UI use the selected font;
+  preview and export both respect it. Format + font choice are remembered.
+- **High-quality scenes redrawn**: layered trees (dark base → mid → sunlit top, leaf
+  speckles, fruit, vines), far hills + treeline depth, foreground bushes/overhanging
+  leaves, sun glow, warm light wash + vignette, richer home/pond/market detail
+  (window light spill, duck wake + lotus + reeds, bunting + lanterns + crates).
 
 ## v0.3
 - **Character name change**: "✏️ Character-এর নাম বদলাও" button — anyone can rename any
@@ -33,7 +50,7 @@ minSdk 24 / targetSdk 34, own keystore (`project/golpo.keystore`, passwords in `
   installs via PackageInstaller. Manual "🔄 আপডেট চেক" button + version label too.
   INTERNET permission is only for this updater; story/voice/video never leave the phone.
 
-## Honest limits (v0.3 vs Cartoon Studio Pro)
+## Honest limits (v0.4 vs Cartoon Studio Pro)
 - 6 characters (theirs: 367 claimed), 4 scenes (theirs: 250+ items/scenes).
 - Detailed but still code-drawn vector characters (not painted art); no actions library (sit/run/age), no music/SFX library,
   no thumbnail/SEO generator, no dialect script generator, one scene per video, max 2 characters on stage.

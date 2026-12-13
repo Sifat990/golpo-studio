@@ -31,9 +31,13 @@ public class CharacterRenderer {
     private Paint fill(int c){p.setShader(null);p.setStyle(Paint.Style.FILL);p.setColor(c);return p;}
     private Paint stroke(int c,float w){p.setShader(null);p.setStyle(Paint.Style.STROKE);
         p.setStrokeWidth(w);p.setStrokeCap(Paint.Cap.ROUND);p.setStrokeJoin(Paint.Join.ROUND);p.setColor(c);return p;}
-    private void circ(Canvas c,float x,float y,float r,int col){c.drawCircle(x,y,r,fill(col));}
-    private void oval(Canvas c,float l,float t,float r,float b,int col){c.drawOval(l,t,r,b,fill(col));}
-    private void line(Canvas c,float x1,float y1,float x2,float y2,int col,float w){c.drawLine(x1,y1,x2,y2,stroke(col,w));}
+    private void circ(Canvas c,float x,float y,float r,int col){c.drawCircle(x,y,r,fill(col));
+        if(((col>>>24)&255)>200&&r>=9)c.drawCircle(x,y,r,stroke(0xFF2B1A12,Math.min(6f,r*0.32f)));}
+    private void oval(Canvas c,float l,float t,float r,float b,int col){c.drawOval(l,t,r,b,fill(col));
+        if(((col>>>24)&255)>200&&(r-l)>=26&&(b-t)>=20)c.drawOval(l,t,r,b,stroke(0xFF2B1A12,5.5f));}
+    private void line(Canvas c,float x1,float y1,float x2,float y2,int col,float w){
+        if(w>=13&&((col>>>24)&255)>200)c.drawLine(x1,y1,x2,y2,stroke(0xFF2B1A12,w+8));
+        c.drawLine(x1,y1,x2,y2,stroke(col,w));}
 
     /** Draw centred at cx, feet at ground. sc: 1 ≈ 430px tall (before height%). */
     public void draw(Canvas cv,float cx,float ground,float sc,CharacterConfig cfg,
@@ -97,7 +101,7 @@ public class CharacterRenderer {
             int dc=saree?colorOf(cfg.get("saree"),0xFFD64545):colorOf(cfg.get("dress"),0xFFE5487C);
             Path skirt=new Path(); skirt.moveTo(-34*bodyW,hipY-70); skirt.lineTo(34*bodyW,hipY-70);
             skirt.lineTo(78*bodyW,-6); skirt.lineTo(-78*bodyW,-6); skirt.close();
-            cv.drawPath(skirt,fill(dc));
+            cv.drawPath(skirt,fill(dc)); cv.drawPath(skirt,stroke(0xFF2B1A12,6));
             if(saree) line(cv,-70,-22,70,-22,0xFFFFC94D,7); // gold border
         } else if(lungi){
             oval(cv,-52*bodyW,hipY-26,52*bodyW,-34,colorOf(cfg.get("lungi"),0xFF4C7A57));
@@ -127,7 +131,7 @@ public class CharacterRenderer {
         torso.moveTo(-52*bodyW,shY); torso.quadTo(0,shY-16,52*bodyW,shY);
         torso.lineTo(44*bodyW,hipY+8); torso.lineTo(-44*bodyW,hipY+8); torso.close();
         cv.drawPath(torso,fill(topCol));
-        cv.drawPath(torso,stroke(0x55331F14,3));
+        cv.drawPath(torso,stroke(0xFF2B1A12,6));
         if(!cfg.get("panjabi").equals("None")){ line(cv,0,shY+4,0,hipY,0x66000000,4);
             for(int i=0;i<3;i++) circ(cv,0,shY+24+i*26,4,0xFFFFC94D); }
         else if(!dress){ Path col=new Path(); col.moveTo(-18,shY-4); col.lineTo(0,shY+22);
@@ -181,7 +185,7 @@ public class CharacterRenderer {
         float fw=cfg.get("faceShape").equals("Oval")?0.86f:cfg.get("faceShape").equals("Square")?1.08f:1f;
         oval(cv,-headR*fw,-headR,headR*fw,headR,skin);
         oval(cv,-headR*fw,-headR,headR*fw,headR,0x00000000);
-        cv.drawOval(-headR*fw,-headR,headR*fw,headR,stroke(0x55331F14,3));
+        cv.drawOval(-headR*fw,-headR,headR*fw,headR,stroke(0xFF2B1A12,6));
         // cheeks
         circ(cv,-34*fw,20,11,0x33E5487C); circ(cv,34*fw,20,11,0x33E5487C);
 
@@ -198,7 +202,7 @@ public class CharacterRenderer {
                     cv.drawArc(-26,26,26,52,10,160,false,stroke(bc,10));
                 else { Path beard=new Path(); beard.moveTo(-44*fw,6);
                     beard.quadTo(0,headR+34,44*fw,6); beard.quadTo(0,44,-44*fw,6); beard.close();
-                    cv.drawPath(beard,fill(bc));
+                    cv.drawPath(beard,fill(bc)); cv.drawPath(beard,stroke(0xFF2B1A12,5));
                     cv.drawArc(-24,24,24,50,10,160,false,stroke(bc,10)); }
             }
             if(!cfg.get("glasses").equals("None")){
@@ -220,11 +224,11 @@ public class CharacterRenderer {
             else if(hat.contains("Crown")){ Path cr=new Path();
                 cr.moveTo(-36,-headR+18); cr.lineTo(-36,-headR-24); cr.lineTo(-18,-headR-4);
                 cr.lineTo(0,-headR-32); cr.lineTo(18,-headR-4); cr.lineTo(36,-headR-24);
-                cr.lineTo(36,-headR+18); cr.close(); cv.drawPath(cr,fill(0xFFFFC94D));
+                cr.lineTo(36,-headR+18); cr.close(); cv.drawPath(cr,fill(0xFFFFC94D)); cv.drawPath(cr,stroke(0xFF2B1A12,5));
                 circ(cv,0,-headR-2,7,0xFFD64545); }
             else if(hat.contains("Wizard")){ Path wz=new Path();
                 wz.moveTo(-40,-headR+20); wz.lineTo(14,-headR-92); wz.lineTo(42,-headR+20);
-                wz.close(); cv.drawPath(wz,fill(0xFF5E35B1));
+                wz.close(); cv.drawPath(wz,fill(0xFF5E35B1)); cv.drawPath(wz,stroke(0xFF2B1A12,5));
                 oval(cv,-headR-14,-headR+10,headR+14,-headR+32,0xFF4527A0); }
             else if(hat.contains("Cap")){ cv.drawArc(-headR,-headR-8,headR,headR-30,180,180,true,fill(0xFFD64545));
                 oval(cv,0,-headR+8,headR+34,-headR+26,0xFFB03A3A); }
@@ -233,7 +237,7 @@ public class CharacterRenderer {
         if(cfg.get("customAccessory").contains("Animal Ears")||cfg.get("type").equals("Animal")){
             Path e1=new Path(); e1.moveTo(-44,-headR+16); e1.lineTo(-52,-headR-34); e1.lineTo(-18,-headR-8); e1.close();
             Path e2=new Path(); e2.moveTo(44,-headR+16); e2.lineTo(52,-headR-34); e2.lineTo(18,-headR-8); e2.close();
-            cv.drawPath(e1,fill(hairCol)); cv.drawPath(e2,fill(hairCol));
+            cv.drawPath(e1,fill(hairCol)); cv.drawPath(e1,stroke(0xFF2B1A12,5)); cv.drawPath(e2,fill(hairCol)); cv.drawPath(e2,stroke(0xFF2B1A12,5));
         }
         cv.restore();
 
@@ -265,8 +269,8 @@ public class CharacterRenderer {
             float ex=s*eyeDX+shift;
             if(closed){ cv.drawArc(ex-13,eyeY-8,ex+13,eyeY+10,15,150,false,stroke(0xFF3E2723,4.5f)); }
             else{
-                float ew=cfg.get("eyeShape").equals("Almond")?15:13;
-                float eh=cfg.get("eyeShape").equals("Big")?17:cfg.get("eyeShape").equals("Small")?9:13;
+                float ew=cfg.get("eyeShape").equals("Almond")?16:15;
+                float eh=cfg.get("eyeShape").equals("Big")?19:cfg.get("eyeShape").equals("Small")?10:16;
                 if(expr.equals("Surprised")||expr.equals("Scared")||expr.equals("Excited")) eh+=4;
                 oval(cv,ex-ew,eyeY-eh,ex+ew,eyeY+eh,0xFFFFFFFF);
                 circ(cv,ex+lookX,eyeY,eh*0.55f,iris);
@@ -318,7 +322,7 @@ public class CharacterRenderer {
         } else if(expr.equals("Laughing")||expr.equals("Excited")){
             Path laugh=new Path(); laugh.moveTo(shift-24,my);
             laugh.quadTo(shift,my+38,shift+24,my); laugh.close();
-            cv.drawPath(laugh,fill(0xFF7A2E2E));
+            cv.drawPath(laugh,fill(0xFF7A2E2E)); cv.drawPath(laugh,stroke(0xFF2B1A12,4));
             oval(cv,shift-20,my-3,shift+20,my+9,0xFFFFFFFF);
         } else if(expr.equals("Confused")||expr.equals("Thinking")){
             cv.drawArc(shift-14,my,shift+16,my+20,20,120,false,stroke(0xFF8B4B48,5));
@@ -339,7 +343,7 @@ public class CharacterRenderer {
             h.lineTo(headR*fw-16,headR+42);
             h.quadTo(headR*fw+2,-headR+16,0,-headR+12);
             h.quadTo(-headR*fw-2,-headR+16,-headR*fw+16,headR+42);
-            h.close(); cv.drawPath(h,fill(hc));
+            h.close(); cv.drawPath(h,fill(hc)); cv.drawPath(h,stroke(0xFF2B1A12,6));
             return;
         }
         String style=cfg.get("hairStyle");
@@ -366,7 +370,7 @@ public class CharacterRenderer {
             cap.quadTo(headR*fw*0.5f,-headR*0.72f,0,-headR*0.66f);
             cap.quadTo(-headR*fw*0.5f,-headR*0.72f,-headR*fw,-headR*0.28f);
         }
-        cap.close(); cv.drawPath(cap,fill(hairCol));
+        cap.close(); cv.drawPath(cap,fill(hairCol)); cv.drawPath(cap,stroke(0xFF2B1A12,6));
         cv.drawArc(-headR*0.55f,-headR-2,headR*0.2f,-headR*0.55f,190,110,false,stroke(0x44FFFFFF,7));
     }
 }

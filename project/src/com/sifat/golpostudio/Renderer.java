@@ -14,7 +14,7 @@ import java.util.List;
 public class Renderer {
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint tp = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private static final int OUT = 0x55331F14; // soft warm outline
+    private static final int OUT = 0xFF2B1A12; // v1.2 bold hand-drawn outline (opaque)
     public Typeface fontRegular, fontBold; // selected Bengali font (v0.4)
     public java.util.List<Bitmap> clipFrames; // v1.1 ready-clip frames
     public float clipFps = 8;
@@ -205,30 +205,29 @@ public class Renderer {
         p.setStrokeCap(Paint.Cap.ROUND); p.setStrokeJoin(Paint.Join.ROUND); p.setColor(col); return p;
     }
     private void rect(Canvas c, float l, float t, float r, float b, int col) { c.drawRect(l, t, r, b, fill(col)); }
-    private void circ(Canvas c, float x, float y, float r, int col) { c.drawCircle(x, y, r, fill(col)); }
-    private void oval(Canvas c, float l, float t, float r, float b, int col) { c.drawOval(l, t, r, b, fill(col)); }
+    private void circ(Canvas c, float x, float y, float r, int col) { c.drawCircle(x, y, r, fill(col));
+        if (((col>>>24)&255)>200 && r>=9) c.drawCircle(x, y, r, stroke(OUT, Math.min(6f, r*0.32f))); }
+    private void oval(Canvas c, float l, float t, float r, float b, int col) { c.drawOval(l, t, r, b, fill(col));
+        if (((col>>>24)&255)>200 && (r-l)>=26 && (b-t)>=20) c.drawOval(l, t, r, b, stroke(OUT, 5.5f)); }
     private void tri(Canvas c, float x1, float y1, float x2, float y2, float x3, float y3, int col) {
         Path pa = new Path(); pa.moveTo(x1, y1); pa.lineTo(x2, y2); pa.lineTo(x3, y3); pa.close();
         c.drawPath(pa, fill(col));
+        if (((col>>>24)&255)>200) c.drawPath(pa, stroke(OUT, 5));
     }
     private void line(Canvas c, float x1, float y1, float x2, float y2, int col, float w) {
+        if (w >= 13 && ((col>>>24)&255) > 200) c.drawLine(x1, y1, x2, y2, stroke(OUT, w + 8));
         c.drawLine(x1, y1, x2, y2, stroke(col, w));
     }
     private void gradRect(Canvas c, float l, float t, float r, float b, int top, int bot) {
-        p.setStyle(Paint.Style.FILL);
-        p.setShader(new LinearGradient(0, t, 0, b, top, bot, Shader.TileMode.CLAMP));
-        c.drawRect(l, t, r, b, p); p.setShader(null);
+        c.drawRect(l, t, r, b, fill(top)); // v1.2 flat
     }
     private void gradOval(Canvas c, float l, float t, float r, float b, int top, int bot) {
-        p.setStyle(Paint.Style.FILL);
-        p.setShader(new LinearGradient(0, t, 0, b, top, bot, Shader.TileMode.CLAMP));
-        c.drawOval(l, t, r, b, p); p.setShader(null);
+        c.drawOval(l, t, r, b, fill(top)); // v1.2 flat + bold outline
+        if (((top>>>24)&255)>200 && (r-l)>=26 && (b-t)>=20) c.drawOval(l, t, r, b, stroke(OUT, 5.5f));
     }
     private void gradRound(Canvas c, float l, float t, float r, float b, float rad, int top, int bot) {
-        p.setStyle(Paint.Style.FILL);
-        p.setShader(new LinearGradient(0, t, 0, b, top, bot, Shader.TileMode.CLAMP));
-        c.drawRoundRect(l, t, r, b, rad, rad, p); p.setShader(null);
-        c.drawRoundRect(l, t, r, b, rad, rad, stroke(OUT, 3));
+        c.drawRoundRect(l, t, r, b, rad, rad, fill(top)); // v1.2 flat
+        c.drawRoundRect(l, t, r, b, rad, rad, stroke(OUT, 5.5f));
     }
     private int shade(int col, float f) { // f<1 darker, >1 lighter
         int a = (col >>> 24) & 255, r = (col >> 16) & 255, g = (col >> 8) & 255, b = col & 255;
@@ -261,7 +260,7 @@ public class Renderer {
         tr.lineTo(x + 8 * s, y - 132 * s); tr.quadTo(x + 11 * s, y - 70 * s, x + 18 * s, y); tr.close();
         p.setStyle(Paint.Style.FILL);
         p.setShader(new LinearGradient(x - 16 * s, 0, x + 18 * s, 0, 0xFF8A5A33, 0xFF3E2412, Shader.TileMode.CLAMP));
-        c.drawPath(tr, p); p.setShader(null);
+        c.drawPath(tr, p); p.setShader(null); c.drawPath(tr, stroke(OUT, 5.5f));
         for (int i = 0; i < 4; i++)
             line(c, x - 8 * s + i * 6 * s, y - 10 * s, x - 5 * s + i * 5 * s, y - 110 * s, 0x66402A12, 2.6f * s);
         line(c, x, y - 112 * s, x - 54 * s, y - 168 * s, 0xFF5D3A1F, 10 * s);
@@ -315,17 +314,9 @@ public class Renderer {
         oval(c, x - 22 * s, y - 112 * s, x + 24 * s, y - 52 * s, shade(col, 1.12f));
     }
     private void sunGlow(Canvas c, float x, float y, float r, float t) {
-        for (int i = 5; i >= 1; i--) circ(c, x, y, r * (1 + i * 0.55f), 0x14FFD54F);
         sun(c, x, y, r, t);
     }
-    private void lightWash(Canvas c) { // warm diagonal light + soft vignette
-        p.setStyle(Paint.Style.FILL);
-        p.setShader(new LinearGradient(0, 0, LW, LH, 0x22FFF3C4, 0x00000000, Shader.TileMode.CLAMP));
-        c.drawRect(0, 0, LW, LH, p); p.setShader(null);
-        p.setShader(new RadialGradient(LW / 2, LH * 0.46f, Math.max(LW, LH) * 0.78f,
-                0x00000000, 0x30000000, Shader.TileMode.CLAMP));
-        c.drawRect(0, 0, LW, LH, p); p.setShader(null);
-    }
+    private void lightWash(Canvas c) { /* v1.2: no soft wash — flat sharp art */ }
     private void treeline(Canvas c, float y, float t, int col) {
         for (float x = -20; x < LW + 40; x += 64) {
             float s = 0.55f + ((int) (x / 64) % 3) * 0.16f;
@@ -336,14 +327,14 @@ public class Renderer {
     private void house(Canvas c, float x, float y, float w, int wall, int roof) {
         float h = w * 0.62f;
         gradRect(c, x, y - h, x + w, y, shade(wall, 1.03f), shade(wall, 0.86f));
-        c.drawRect(x, y - h, x + w, y, stroke(OUT, 3));
+        c.drawRect(x, y - h, x + w, y, stroke(OUT, 6));
         // tiled roof
         Path rf = new Path();
         rf.moveTo(x - 18, y - h); rf.lineTo(x + w / 2, y - w * 1.08f); rf.lineTo(x + w + 18, y - h); rf.close();
         p.setStyle(Paint.Style.FILL);
         p.setShader(new LinearGradient(0, y - w * 1.08f, 0, y - h, shade(roof, 1.25f), shade(roof, 0.75f), Shader.TileMode.CLAMP));
         c.drawPath(rf, p); p.setShader(null);
-        c.drawPath(rf, stroke(OUT, 3));
+        c.drawPath(rf, stroke(OUT, 6));
         for (int i = 1; i < 4; i++) {
             float yy = y - h - (w * 0.46f) * i / 4f, inset = 18 + (w / 2) * i / 4f;
             line(c, x - 18 + inset, yy, x + w + 18 - inset, yy, shade(roof, 0.65f), 3);
@@ -474,7 +465,7 @@ public class Renderer {
                 // bookshelf right
                 float bx = LW * (land ? 0.80f : 0.70f), bw = LW * (land ? 0.15f : 0.24f);
                 gradRect(c, bx, LH * 0.34f, bx + bw, floorY, 0xFF795548, 0xFF4E342E);
-                c.drawRect(bx, LH * 0.34f, bx + bw, floorY, stroke(OUT, 3));
+                c.drawRect(bx, LH * 0.34f, bx + bw, floorY, stroke(OUT, 6));
                 int[] bookCols = {0xFFD32F2F, 0xFF1976D2, 0xFF388E3C, 0xFFFBC02D, 0xFF7B1FA2, 0xFF0097A7};
                 for (int sh = 0; sh < 3; sh++) {
                     float sy = LH * 0.34f + (floorY - LH * 0.34f) * (sh + 1) / 3f;
@@ -776,7 +767,7 @@ public class Renderer {
                 p.setStyle(Paint.Style.FILL);
                 p.setShader(new LinearGradient(cxm - mw2 * 0.3f, 0, cxm + mw2 * 0.3f, 0,
                         0xFF26A69A, 0xFF00695C, Shader.TileMode.CLAMP));
-                c.drawPath(dome, p); p.setShader(null);
+                c.drawPath(dome, p); p.setShader(null); c.drawPath(dome, stroke(OUT, 6));
                 line(c, cxm, baseY - LH * 0.42f, cxm, baseY - LH * 0.47f, 0xFFFFB300, 6);
                 circ(c, cxm, baseY - LH * 0.485f, 9, 0xFFFFB300);
                 for (int k = -1; k <= 1; k += 2) { // minarets
@@ -900,7 +891,7 @@ public class Renderer {
             sk.quadTo(78, -110, 34, -215); sk.close();
             p.setStyle(Paint.Style.FILL);
             p.setShader(new LinearGradient(0, -215, 0, 0, shirt, shirtD, Shader.TileMode.CLAMP));
-            c.drawPath(sk, p); p.setShader(null); c.drawPath(sk, stroke(OUT, 3));
+            c.drawPath(sk, p); p.setShader(null); c.drawPath(sk, stroke(OUT, 6)); c.drawPath(sk, stroke(OUT, 6));
             for (int i = 0; i < 12; i++) { // polka dots
                 float dx = -58 + (i % 4) * 38, dy = -160 + (i / 4) * 48;
                 circ(c, dx, dy, 7, 0x88FFFFFF);
@@ -916,7 +907,7 @@ public class Renderer {
             sk.lineTo(76, -8); sk.quadTo(72, -110, 40, -225); sk.close();
             p.setStyle(Paint.Style.FILL);
             p.setShader(new LinearGradient(-60, 0, 70, 0, shirtD, shirt, Shader.TileMode.CLAMP));
-            c.drawPath(sk, p); p.setShader(null); c.drawPath(sk, stroke(OUT, 3));
+            c.drawPath(sk, p); p.setShader(null); c.drawPath(sk, stroke(OUT, 6)); c.drawPath(sk, stroke(OUT, 6));
             for (int i = 0; i < 5; i++) line(c, -52 + i * 26, -200, -58 + i * 29, -30, 0x33FFD54F, 5);
             rect(c, -76, -34, 76, -10, 0xFFFFB300); // gold border
             for (int i = 0; i < 10; i++) circ(c, -64 + i * 14.5f, -22, 3.5f, 0xFFB71C1C);
@@ -929,7 +920,7 @@ public class Renderer {
             lg.lineTo(0, -95); lg.lineTo(-14, -12); lg.lineTo(-58, -12); lg.close();
             p.setStyle(Paint.Style.FILL);
             p.setShader(new LinearGradient(0, -185, 0, 0, pants, shade(pants, 0.82f), Shader.TileMode.CLAMP));
-            c.drawPath(lg, p); p.setShader(null); c.drawPath(lg, stroke(OUT, 3));
+            c.drawPath(lg, p); p.setShader(null); c.drawPath(lg, stroke(OUT, 6)); c.drawPath(lg, stroke(OUT, 6));
             int chk = type == Model.CharType.KRISHAK ? 0x552E7D32 : 0x44BCAAA4;
             for (int i = 0; i < 4; i++) line(c, -54, -160 + i * 42, 54, -160 + i * 42, chk, 6);
             for (int i = 0; i < 4; i++) line(c, -38 + i * 25, -185, -40 + i * 26, -14, chk, 5);
@@ -975,7 +966,7 @@ public class Renderer {
             line(c, ex, ey, hx, hy, skinD, 21);
             line(c, ex, ey - 3, hx, hy - 3, skin, 16);
             circ(c, hx, hy, 14, skin);                          // hand
-            c.drawCircle(hx, hy, 14, stroke(OUT, 2.5f));
+            c.drawCircle(hx, hy, 14, stroke(OUT, 5));
             for (int fI = 0; fI < 3; fI++)
                 line(c, hx + dir * 8, hy + 4 + fI * 5, hx + dir * 17, hy + 8 + fI * 5, skinD, 4);
             if (type == Model.CharType.MA || type == Model.CharType.RIYA) { // bangles
@@ -1000,7 +991,7 @@ public class Renderer {
         torso.lineTo(50, tBot); torso.quadTo(0, tBot + 14, -50, tBot); torso.close();
         p.setStyle(Paint.Style.FILL);
         p.setShader(new LinearGradient(-56, 0, 56, 0, shirt, shirtD, Shader.TileMode.CLAMP));
-        c.drawPath(torso, p); p.setShader(null); c.drawPath(torso, stroke(OUT, 3));
+        c.drawPath(torso, p); p.setShader(null); c.drawPath(torso, stroke(OUT, 6)); c.drawPath(torso, stroke(OUT, 6));
         // side shade + centre highlight
         oval(c, 22, tTop + 16, 58, tBot, 0x18000000);
         oval(c, -38, tTop + 14, 2, tBot - 30, 0x22FFFFFF);
@@ -1044,7 +1035,7 @@ public class Renderer {
                 dr.lineTo(-50, tBot + 8); dr.lineTo(-56, tTop + 60); dr.close();
                 p.setStyle(Paint.Style.FILL);
                 p.setShader(new LinearGradient(-56, tTop, 40, tBot, 0xFF8E24AA, 0xFF4A148C, Shader.TileMode.CLAMP));
-                c.drawPath(dr, p); p.setShader(null);
+                c.drawPath(dr, p); p.setShader(null); c.drawPath(dr, stroke(OUT, 6));
                 line(c, 40, tTop - 2, -50, tBot + 8, 0xFFFFB300, 9);
                 line(c, 34, tTop + 8, -44, tBot + 6, 0xFFD32F2F, 4);
                 for (int i = 0; i < 6; i++) circ(c, -40 + (i % 3) * 26, tTop + 60 + (i / 3) * 44, 5, 0x55FFD54F);
@@ -1059,7 +1050,7 @@ public class Renderer {
                 Path gm = new Path(); // red-check gamcha
                 gm.moveTo(18, tTop - 6); gm.lineTo(54, tTop + 16); gm.lineTo(44, tBot + 26);
                 gm.lineTo(16, tBot + 10); gm.close();
-                c.drawPath(gm, fill(0xFFE53935));
+                c.drawPath(gm, fill(0xFFE53935)); c.drawPath(gm, stroke(OUT, 5));
                 for (int i = 0; i < 4; i++) line(c, 20, tTop + 26 + i * 34, 50, tTop + 40 + i * 34, 0xFFFFFFFF, 4);
                 line(c, 32, tTop, 28, tBot + 18, 0xFFFFFFFF, 4);
                 break;
@@ -1097,13 +1088,13 @@ public class Renderer {
         // ears with inner detail + earrings
         for (int k = 0; k < 2; k++) {
             float ex = k == 0 ? -68 : 68;
-            circ(c, ex, -374, 15, skin); c.drawCircle(ex, -374, 15, stroke(OUT, 2.5f));
+            circ(c, ex, -374, 15, skin); c.drawCircle(ex, -374, 15, stroke(OUT, 5));
             oval(c, ex - 7, -382, ex + 7, -364, skinD);
             if (dress) { circ(c, ex, -352, 6, 0xFFFFB300); circ(c, ex - 2, -354, 2, 0xFFFFFFFF); }
         }
         // face: gradient + jaw shade + outline
         gradOval(c, -70, -452, 70, -308, shade(skin, 1.06f), skinD);
-        c.drawOval(-70, -452, 70, -308, stroke(OUT, 3));
+        c.drawOval(-70, -452, 70, -308, stroke(OUT, 6));
         oval(c, -58, -352, -18, -316, 0x14FFFFFF);
         // nose
         c.drawArc(-7, -362, 9, -338, 300, 110, false, stroke(skinD, 4));
@@ -1120,7 +1111,7 @@ public class Renderer {
                 hr.quadTo(0, -438, -24, -424); hr.quadTo(-50, -432, -72, -392); hr.close();
                 p.setStyle(Paint.Style.FILL);
                 p.setShader(new LinearGradient(0, -476, 0, -390, 0xFF4E342E, 0xFF160C07, Shader.TileMode.CLAMP));
-                c.drawPath(hr, p); p.setShader(null);
+                c.drawPath(hr, p); p.setShader(null); c.drawPath(hr, stroke(OUT, 6));
                 for (int i = 0; i < 5; i++)
                     c.drawArc(-58 + i * 26, -468, -6 + i * 26, -398, 200, 120, false, stroke(0xFF6D4C41, 4));
                 // braid with segments + bow (bow/flower only while a child)
@@ -1147,7 +1138,7 @@ public class Renderer {
                 hr.quadTo(-42, -428, -72, -396); hr.close();
                 p.setStyle(Paint.Style.FILL);
                 p.setShader(new LinearGradient(0, -474, 0, -392, 0xFF3E2723, 0xFF120A06, Shader.TileMode.CLAMP));
-                c.drawPath(hr, p); p.setShader(null);
+                c.drawPath(hr, p); p.setShader(null); c.drawPath(hr, stroke(OUT, 6));
                 line(c, 0, -472, 0, -432, 0xFFD32F2F, 5); // sindoor line
                 circ(c, 0, -464, 27, 0xFF201109); // bun
                 c.drawArc(-24, -486, 24, -442, 190, 150, false, stroke(0xFF5D4037, 5));
@@ -1165,7 +1156,7 @@ public class Renderer {
                 cap.quadTo(60, -482, 64, -420); cap.quadTo(0, -404, -64, -420); cap.close();
                 p.setStyle(Paint.Style.FILL);
                 p.setShader(new LinearGradient(0, -484, 0, -408, 0xFFFFFFFF, 0xFFD7CCC8, Shader.TileMode.CLAMP));
-                c.drawPath(cap, p); p.setShader(null); c.drawPath(cap, stroke(OUT, 3));
+                c.drawPath(cap, p); p.setShader(null); c.drawPath(cap, stroke(OUT, 6)); c.drawPath(cap, stroke(OUT, 6));
                 for (int i = 0; i < 7; i++) line(c, -48 + i * 16, -452, -44 + i * 15, -420, 0xFFBCAAA4, 3);
                 oval(c, -72, -428, -52, -372, 0xFFEEEEEE); oval(c, 52, -428, 72, -372, 0xFFEEEEEE);
                 // beard with strands (mouth drawn after, on top centre)
@@ -1175,7 +1166,7 @@ public class Renderer {
                 bd.quadTo(-32, -352, -56, -382); bd.close();
                 p.setStyle(Paint.Style.FILL);
                 p.setShader(new LinearGradient(0, -382, 0, -282, 0xFFFFFFFF, 0xFFCFD8DC, Shader.TileMode.CLAMP));
-                c.drawPath(bd, p); p.setShader(null);
+                c.drawPath(bd, p); p.setShader(null); c.drawPath(bd, stroke(OUT, 6));
                 for (int i = 0; i < 7; i++)
                     c.drawArc(-48 + i * 15, -356, -18 + i * 15, -292, 40, 100, false, stroke(0xFFB0BEC5, 3.5f));
                 break;
@@ -1183,7 +1174,7 @@ public class Renderer {
             case KRISHAK: {
                 oval(c, -66, -438, 66, -398, 0xFF212121); // hair under hat
                 gradOval(c, -104, -440, 104, -398, 0xFFFFD54F, 0xFFFF8F00); // brim
-                c.drawOval(-104, -440, 104, -398, stroke(0xFF8D6E00, 3));
+                c.drawOval(-104, -440, 104, -398, stroke(0xFF2B1A12, 5));
                 for (int i = 0; i < 5; i++)
                     c.drawArc(-96 + i * 8, -438 + i * 3, 96 - i * 8, -400 - i * 3, 15, 150, false, stroke(0x66B8860B, 3));
                 Path dome = new Path();
@@ -1191,7 +1182,7 @@ public class Renderer {
                 dome.quadTo(50, -488, 56, -422); dome.quadTo(0, -406, -56, -422); dome.close();
                 p.setStyle(Paint.Style.FILL);
                 p.setShader(new LinearGradient(0, -490, 0, -410, 0xFFFFECB3, 0xFFFFA000, Shader.TileMode.CLAMP));
-                c.drawPath(dome, p); p.setShader(null); c.drawPath(dome, stroke(0xFF8D6E00, 3));
+                c.drawPath(dome, p); p.setShader(null); c.drawPath(dome, stroke(OUT, 6)); c.drawPath(dome, stroke(0xFF2B1A12, 5));
                 for (int i = 0; i < 6; i++) line(c, -42 + i * 17, -462, -46 + i * 18, -424, 0xFFB8860B, 3.5f);
                 rect(c, -57, -432, 57, -418, 0xFF2E7D32); // hat band
                 break;
@@ -1203,7 +1194,7 @@ public class Renderer {
                 hr.quadTo(-40, -438, -70, -400); hr.close();
                 p.setStyle(Paint.Style.FILL);
                 p.setShader(new LinearGradient(0, -474, 0, -400, 0xFF455A64, 0xFF102027, Shader.TileMode.CLAMP));
-                c.drawPath(hr, p); p.setShader(null);
+                c.drawPath(hr, p); p.setShader(null); c.drawPath(hr, stroke(OUT, 6));
                 for (int i = 0; i < 4; i++)
                     c.drawArc(-52 + i * 28, -466, -4 + i * 28, -406, 205, 110, false, stroke(0xFF78909C, 4));
                 break;
@@ -1218,7 +1209,7 @@ public class Renderer {
                 hr.quadTo(-42, -428, -70, -398); hr.close();
                 p.setStyle(Paint.Style.FILL);
                 p.setShader(new LinearGradient(0, -494, 0, -398, 0xFF4E342E, 0xFF140B06, Shader.TileMode.CLAMP));
-                c.drawPath(hr, p); p.setShader(null);
+                c.drawPath(hr, p); p.setShader(null); c.drawPath(hr, stroke(OUT, 6));
                 c.drawArc(-52, -468, 30, -410, 195, 105, false, stroke(0xFF795548, 6));
                 c.drawArc(-30, -478, 52, -416, 200, 95, false, stroke(0xFF5D4037, 5));
             }
@@ -1234,9 +1225,9 @@ public class Renderer {
             if (blink) {
                 c.drawArc(ex - 13, -392, ex + 13, -372, 15, 150, false, stroke(0xFF3E2723, 5));
             } else {
-                oval(c, ex - 14, -396, ex + 14, -366, 0xFFFFFFFF);
-                c.drawOval(ex - 14, -396, ex + 14, -366, stroke(OUT, 2.5f));
-                circ(c, ex + px, -381, 9, iris);
+                oval(c, ex - 16, -398, ex + 16, -364, 0xFFFFFFFF);
+                c.drawOval(ex - 16, -398, ex + 16, -364, stroke(OUT, 5));
+                circ(c, ex + px, -381, 10.5f, iris);
                 circ(c, ex + px, -381, 4.5f, 0xFF120A06);
                 circ(c, ex + px - 3, -385, 3, 0xFFFFFFFF);
                 circ(c, ex + px + 3.5f, -377, 1.7f, 0xCCFFFFFF);
@@ -1249,8 +1240,8 @@ public class Renderer {
         // brows (expression)
         float browY = speaking ? -410 : -405;
         int browCol = type == Model.CharType.DADU ? 0xFFECEFF1 : 0xFF3E2723;
-        c.drawArc(-44, browY - 8, -12, browY + 12, 195, 140, false, stroke(browCol, type == Model.CharType.DADU ? 9 : 6.5f));
-        c.drawArc(12, browY - 8, 44, browY + 12, 205, 140, false, stroke(browCol, type == Model.CharType.DADU ? 9 : 6.5f));
+        c.drawArc(-44, browY - 8, -12, browY + 12, 195, 140, false, stroke(browCol, type == Model.CharType.DADU ? 10 : 8.5f));
+        c.drawArc(12, browY - 8, 44, browY + 12, 205, 140, false, stroke(browCol, type == Model.CharType.DADU ? 10 : 8.5f));
         if (type == Model.CharType.DAKTAR) { // glasses over eyes
             c.drawCircle(-27, -381, 22, stroke(0xFF263238, 5));
             c.drawCircle(27, -381, 22, stroke(0xFF263238, 5));
@@ -1345,7 +1336,7 @@ public class Renderer {
         float capX = land ? 44 : 28, capR = LW - capX;
         p.setStyle(Paint.Style.FILL); p.setColor(0xE6111111);
         c.drawRoundRect(capX, capY, capR, capY + capH, 26, 26, p);
-        c.drawRoundRect(capX, capY, capR, capY + capH, 26, 26, stroke(0x55FFD54F, 3));
+        c.drawRoundRect(capX, capY, capR, capY + capH, 26, 26, stroke(0xFFFFD54F, 4));
         String speakerName = line.actorName();
         tp.setTypeface(fontBold != null ? fontBold : Typeface.DEFAULT_BOLD);
         tp.setTextSize(land ? 30 : 32); tp.setTextAlign(Paint.Align.LEFT);

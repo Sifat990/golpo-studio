@@ -6,16 +6,18 @@ import java.io.File;
 import java.nio.ByteBuffer;
 import java.util.List;
 
-/** On-device MP4 export: Canvas frames -> AVC encoder (720x1280), remux with AAC. */
+/** On-device MP4 export: Canvas frames -> AVC encoder (720x1280 or 1280x720), remux with AAC. */
 public class Exporter {
     public interface Progress { void on(int pct, String msg); }
 
     public static File export(File dir, List<Model.Line> lines, float[] durs, float total,
                               float[] envelope, int scene, AudioUtil.Pcm pcm,
+                              int format, Typeface fontRegular, Typeface fontBold,
                               Progress prog) throws Exception {
         File vTmp = new File(dir, "tmp_video.mp4");
-        encodeVideo(vTmp, lines, durs, total, envelope, scene, prog);
-        File out = new File(dir, "GolpoStudio_" + System.currentTimeMillis() + ".mp4");
+        encodeVideo(vTmp, lines, durs, total, envelope, scene, format, fontRegular, fontBold, prog);
+        File out = new File(dir, "GolpoStudio_" + (format == 1 ? "16x9_" : "9x16_")
+                + System.currentTimeMillis() + ".mp4");
         if (pcm != null) {
             prog.on(92, "Voice যোগ হচ্ছে…");
             File aTmp = new File(dir, "tmp_audio.m4a");
@@ -31,12 +33,14 @@ public class Exporter {
     }
 
     private static void encodeVideo(File out, List<Model.Line> lines, float[] durs, float total,
-                                    float[] envelope, int scene, Progress prog) throws Exception {
-        final int W = 720, H = 1280, FPS = 30;
+                                    float[] envelope, int scene, int format,
+                                    Typeface fontRegular, Typeface fontBold,
+                                    Progress prog) throws Exception {
+        final int W = Model.FORMAT_SIZE[format][0], H = Model.FORMAT_SIZE[format][1], FPS = 30;
         MediaFormat fmt = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, W, H);
         fmt.setInteger(MediaFormat.KEY_COLOR_FORMAT,
                 MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible);
-        fmt.setInteger(MediaFormat.KEY_BIT_RATE, 4500000);
+        fmt.setInteger(MediaFormat.KEY_BIT_RATE, format == 1 ? 6000000 : 4500000);
         fmt.setInteger(MediaFormat.KEY_FRAME_RATE, FPS);
         fmt.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1);
         MediaCodec enc = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC);
@@ -44,6 +48,7 @@ public class Exporter {
         MediaMuxer mux = new MediaMuxer(out.getAbsolutePath(), MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
         int track = -1; boolean started = false;
         Renderer renderer = new Renderer();
+        renderer.fontRegular = fontRegular; renderer.fontBold = fontBold;
         Bitmap bmp = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888);
         Canvas cv = new Canvas(bmp);
         int[] pixels = new int[W * H];
